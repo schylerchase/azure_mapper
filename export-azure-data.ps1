@@ -7,7 +7,7 @@
     Supports parallel execution, retry on throttling, and all cloud environments.
     Outputs individual JSON files into a timestamped directory.
 .PARAMETER Subscription
-    Azure subscription name or ID (required)
+    Azure subscription name or ID (default: current subscription)
 .PARAMETER ResourceGroup
     Filter exports to a single resource group
 .PARAMETER Location
@@ -22,6 +22,10 @@
     Enable Azure Lighthouse delegated access mode
 .PARAMETER MaxParallel
     Maximum parallel az CLI calls (default: 8)
+.PARAMETER AllLocations
+    Export each populated location to its own subfolder
+.PARAMETER Subscriptions
+    Export multiple subscription names or IDs
 .EXAMPLE
     ./export-azure-data.ps1 -Subscription "My Sub"
     ./export-azure-data.ps1 -s "sub-id" -g "my-rg" -l eastus
@@ -30,13 +34,16 @@
 #>
 [CmdletBinding()]
 param(
-    [Alias("s")][Parameter(Mandatory)][string]$Subscription,
+    [Alias("s")][string]$Subscription,
     [Alias("g")][string]$ResourceGroup,
-    [Alias("l")][string]$Location,
+    [Alias("l", "r")][string]$Location,
     [Alias("c")][string]$Cloud,
     [Alias("t")][string]$TenantId,
     [Alias("o")][string]$OutputDir,
     [switch]$Lighthouse,
+    [switch]$AllLocations,
+    [string[]]$Subscriptions,
+    [switch]$SkipGlobal,
     [int]$MaxParallel = 8
 )
 
@@ -84,6 +91,35 @@ $loginCheck = az account show --only-show-errors 2>&1
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Not logged in. Run 'az login' first.$(if ($TenantId) { " For tenant access: az login --tenant $TenantId" })"
     exit 1
+}
+
+if (-not $Subscription -and -not $Subscriptions) {
+    $Subscription = (az account show --query id -o tsv --only-show-errors | Out-String).Trim()
+}
+if ($Subscriptions -or $AllLocations) {
+    if (-not $OutputDir) { $OutputDir = "./azure-export-multi-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
+    $subList = if ($Subscriptions) { @($Subscriptions | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @($Subscription) }
+    foreach ($sub in $subList) {
+        $subOut = Join-Path $OutputDir ($sub -replace '[^\w\-\.]', '-')
+        $child = @{ Subscription=$sub; OutputDir=$subOut; MaxParallel=$MaxParallel }
+        if ($ResourceGroup) { $child.ResourceGroup=$ResourceGroup }
+        if ($AllLocations) {
+            $locations = @(az resource list --subscription $sub --query "[?location!='global'].location" -o tsv --only-show-errors | Where-Object { $_ } | Sort-Object -Unique)
+            $first = $true
+            foreach ($loc in $locations) {
+                $child.Location=$loc
+                $child.OutputDir=Join-Path $subOut $loc
+                $child.SkipGlobal=-not $first
+                & $PSCommandPath @child
+                $first=$false
+            }
+            if ($first) { & $PSCommandPath @child }
+        } else {
+            if ($Location) { $child.Location=$Location }
+            & $PSCommandPath @child
+        }
+    }
+    return
 }
 
 Write-Host "  Setting subscription to: $Subscription"
@@ -176,19 +212,19 @@ $exports = @(
     @{ Label="App Gateways";             File="app-gateways.json";         Cmd=@("network","application-gateway","list");               UseRg=$true  },
     @{ Label="Load Balancers";           File="load-balancers.json";       Cmd=@("network","lb","list");                                UseRg=$true  },
     # == Connectivity ==
-    @{ Label="VPN Connections";          File="vpn-connections.json";      Cmd=@("resource","list","--resource-type","Microsoft.Network/connections"); UseRg=$false },
+    @{ Label="VPN Connections";          File="vpn-connections.json";      Cmd=@("resource","list","--resource-type","Microsoft.Network/connections"); UseRg=$true },
     @{ Label="vWANs";                    File="vwans.json";                Cmd=@("network","vwan","list");                              UseRg=$true  },
     @{ Label="Virtual Hubs";             File="vhubs.json";                Cmd=@("network","vhub","list");                              UseRg=$true  },
-    @{ Label="VNet Gateways";            File="vnet-gateways.json";        Cmd=@("resource","list","--resource-type","Microsoft.Network/virtualNetworkGateways"); UseRg=$false },
+    @{ Label="VNet Gateways";            File="vnet-gateways.json";        Cmd=@("resource","list","--resource-type","Microsoft.Network/virtualNetworkGateways"); UseRg=$true },
     @{ Label="Express Route Circuits";   File="express-routes.json";       Cmd=@("network","express-route","list");                     UseRg=$true  },
     # == Storage ==
-    @{ Label="Disks";                    File="disks.json";                Cmd=@("resource","list","--resource-type","Microsoft.Compute/disks"); UseRg=$false },
+    @{ Label="Disks";                    File="disks.json";                Cmd=@("resource","list","--resource-type","Microsoft.Compute/disks"); UseRg=$true },
     @{ Label="Snapshots";                File="snapshots.json";            Cmd=@("snapshot","list");                                    UseRg=$true  },
     @{ Label="Storage Accounts";         File="storage-accounts.json";     Cmd=@("storage","account","list");                           UseRg=$true  },
     @{ Label="NetApp Files";             File="netapp-accounts.json";      Cmd=@("netappfiles","account","list");                       UseRg=$true  },
     # == DNS ==
-    @{ Label="DNS Zones";                File="dns-zones.json";            Cmd=@("resource","list","--resource-type","Microsoft.Network/dnsZones"); UseRg=$false },
-    @{ Label="Private DNS Zones";        File="private-dns-zones.json";    Cmd=@("resource","list","--resource-type","Microsoft.Network/privateDnsZones"); UseRg=$false },
+    @{ Label="DNS Zones";                File="dns-zones.json";            Cmd=@("resource","list","--resource-type","Microsoft.Network/dnsZones"); UseRg=$true },
+    @{ Label="Private DNS Zones";        File="private-dns-zones.json";    Cmd=@("resource","list","--resource-type","Microsoft.Network/privateDnsZones"); UseRg=$true },
     # == Security & Edge ==
     @{ Label="Front Doors";              File="front-doors.json";          Cmd=@("network","front-door","list");                        UseRg=$true  },
     @{ Label="WAF Policies";             File="waf-policies.json";         Cmd=@("network","application-gateway","waf-policy","list");  UseRg=$true  },
@@ -210,7 +246,7 @@ $exports = @(
     @{ Label="Data Factories";           File="data-factories.json";       Cmd=@("datafactory","list");                                 UseRg=$true  },
     @{ Label="IoT Hubs";                 File="iot-hubs.json";             Cmd=@("iot","hub","list");                                   UseRg=$true  },
     # == Observability ==
-    @{ Label="Application Insights";     File="app-insights.json";         Cmd=@("resource","list","--resource-type","Microsoft.Insights/components"); UseRg=$false },
+    @{ Label="Application Insights";     File="app-insights.json";         Cmd=@("resource","list","--resource-type","Microsoft.Insights/components"); UseRg=$true },
     @{ Label="Log Analytics Workspaces"; File="log-analytics.json";        Cmd=@("monitor","log-analytics","workspace","list");         UseRg=$true  },
     @{ Label="Monitor Action Groups";    File="action-groups.json";        Cmd=@("monitor","action-group","list");                      UseRg=$true  },
     @{ Label="Monitor Metric Alerts";    File="metric-alerts.json";        Cmd=@("monitor","metrics","alert","list");                   UseRg=$true  },
@@ -227,7 +263,7 @@ $exports = @(
     # == Infrastructure ==
     @{ Label="Resource Groups";          File="resource-groups.json";      Cmd=@("group","list");                                       UseRg=$false },
     @{ Label="Network Watchers";         File="network-watchers.json";     Cmd=@("network","watcher","list");                           UseRg=$false },
-    @{ Label="Azure Arc Machines";       File="arc-machines.json";         Cmd=@("resource","list","--resource-type","Microsoft.HybridCompute/machines"); UseRg=$false },
+    @{ Label="Azure Arc Machines";       File="arc-machines.json";         Cmd=@("resource","list","--resource-type","Microsoft.HybridCompute/machines"); UseRg=$true },
     @{ Label="Recovery Services Vaults"; File="recovery-vaults.json";      Cmd=@("backup","vault","list");                              UseRg=$true  },
     @{ Label="Managed Applications";     File="managed-apps.json";         Cmd=@("managedapp","list");                                  UseRg=$true  },
     @{ Label="Azure Maps";               File="maps-accounts.json";        Cmd=@("maps","account","list");                              UseRg=$true  }
@@ -244,6 +280,7 @@ $results = $exports | ForEach-Object -ThrottleLimit $MaxParallel -Parallel {
     $subFlags  = $using:commonFlags
     $rgFlags   = $using:commonRgFlags
     $locFilter = $using:Location
+    $skipGlobal = $using:SkipGlobal
     $maxRetry  = 3
 
     $flags = if ($export.UseRg) { $rgFlags } else { $subFlags }
@@ -292,8 +329,11 @@ $results = $exports | ForEach-Object -ThrottleLimit $MaxParallel -Parallel {
             }
 
             # Apply location filter if specified
-            if ($locFilter -and $items.Count -gt 0) {
-                $items = @($items | Where-Object { $_.location -and $_.location -ieq $locFilter })
+            if (($locFilter -or $skipGlobal) -and $items.Count -gt 0) {
+                $items = @($items | Where-Object {
+                    if (-not $_.location -or $_.location -ieq 'global') { -not $skipGlobal }
+                    else { -not $locFilter -or $_.location -ieq $locFilter }
+                })
             }
 
             if ($items.Count -eq 0) {
@@ -480,6 +520,154 @@ Export-IteratedResource -Label "SQL Databases" -OutFile "sql-databases.json" -Pa
 }
 
 # ─── Export log ───────────────────────────────────────────────
+
+if (-not $SkipGlobal) {
+    $assessmentPython = Get-Command python3, python -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($assessmentPython) {
+        # Embedded from collect-assessment.py by build.js for standalone downloads.
+        $assessmentSource = @'
+"""Read native Azure assessments for one subscription using the signed-in Azure CLI."""
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from urllib.parse import urlsplit
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def az(*args):
+    launcher = ["az"]
+    if os.name == "nt":
+        cli_path = shutil.which("az")
+        if not cli_path:
+            raise RuntimeError("Azure CLI is unavailable")
+        runtime = os.path.join(os.path.dirname(cli_path), "..", "python.exe")
+        if not os.path.isfile(runtime):
+            raise RuntimeError("Azure CLI Python runtime unavailable")
+        launcher = [runtime, "-Im", "azure.cli"]
+    command = [*launcher, *args, "--only-show-errors", "--output", "json"]
+    for attempt in range(3):
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+        detail = result.stderr.lower()
+        if re.search(r"forbidden|authorizationfailed|unauthorized|accessdenied|\b40[13]\b", detail):
+            raise RuntimeError("403 denied")
+        if not re.search(r"throttl|too many requests|\b(429|50[0234])\b", detail):
+            raise RuntimeError("Azure CLI request failed")
+        if attempt < 2:
+            time.sleep(2 ** attempt)
+    raise RuntimeError("Transient request failed after three attempts")
+
+
+def trusted(endpoint, url):
+    home, target = urlsplit(endpoint), urlsplit(url)
+    return target.scheme == "https" and home.netloc == target.netloc and not target.username and not target.fragment
+
+
+def read_pages(request, endpoint, scope, source, path, method="GET", body=None, single=False):
+    read = {"source": source, "scope": scope, "status": "complete", "records": [], "time": now()}
+    url, visited = endpoint + path, set()
+    try:
+        while url:
+            same_query = urlsplit(url).path.casefold() == urlsplit(endpoint + path).path.casefold()
+            if not trusted(endpoint, url) or url in visited or (method == "POST" and not same_query):
+                raise RuntimeError("Invalid continuation link")
+            page = request(method, url, body)
+            rows = [page] if single else page.get("value", page.get("data"))
+            if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+                raise ValueError("Invalid Azure response")
+            read["records"].extend(rows)
+            visited.add(url)
+            url = None if single else page.get("@odata.nextLink") or page.get("nextLink")
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, TypeError, AttributeError) as error:
+        read["status"] = "partial" if visited else ("denied" if "403" in str(error) else "unavailable")
+        read["reason"] = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+    read["time"] = now()
+    return read
+
+
+def collect(subscription):
+    selection = ["--subscription", subscription] if subscription else []
+    account = az("account", "show", *selection)
+    sub = str(uuid.UUID(account["id"]))
+    tenant = str(uuid.UUID(account["tenantId"]))
+    cloud = az("cloud", "show", "--name", account["environmentName"])
+    endpoint = cloud["endpoints"]["resourceManager"].rstrip("/")
+    if not trusted(endpoint, endpoint):
+        raise ValueError("Invalid Resource Manager endpoint")
+    scope = "/subscriptions/" + sub
+    def request(method, url, body):
+        args = ["rest", "--subscription", sub, "--method", method, "--url", url,
+                "--resource", cloud["endpoints"].get("activeDirectoryResourceId") or endpoint]
+        if body is not None:
+            args.extend(["--body", json.dumps(body)])
+        return az(*args)
+    def fetch(source, path, method="GET", body=None):
+        return read_pages(request, endpoint, scope, source, path, method, body)
+    policy = fetch("policy", scope + "/providers/Microsoft.PolicyInsights/policyStates/latest/queryResults?api-version=2024-10-01&$expand=PolicyEvaluationDetails", "POST")
+    reads = [policy, fetch("defender", scope + "/providers/Microsoft.Security/assessments?api-version=2020-01-01"),
+             fetch("storage", scope + "/providers/Microsoft.Storage/storageAccounts?api-version=2023-05-01"),
+             fetch("exemptions", scope + "/providers/Microsoft.Authorization/policyExemptions?api-version=2022-07-01-preview")]
+    ancestry = {"subscriptions": [sub], "query": "ResourceContainers | where type =~ 'microsoft.resources/subscriptions' | project id, ancestors=properties.managementGroupAncestorsChain"}
+    reads.append(fetch("ancestry", "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01", "POST", ancestry))
+    storage = next(read for read in reads if read["source"] == "storage")
+    for account_row in storage["records"]:
+        resource = account_row.get("id", "")
+        if not isinstance(resource, str) or not re.fullmatch(re.escape(scope)+r"/resourceGroups/[^/?#]+/providers/Microsoft.Storage/storageAccounts/[a-z0-9]+",resource,re.I):
+            continue
+        if "privateEndpointConnections" not in (account_row.get("properties") or {}):
+            reads.append(read_pages(request, endpoint, resource, "storage", resource+"?api-version=2023-05-01", single=True))
+    reads.extend(read_references(policy, request, endpoint))
+    return {"format": "azure-assessment", "version": 1, "id": str(uuid.uuid4()), "capturedAt": now(),
+            "tenantId": tenant, "cloud": cloud["name"], "scope": scope, "reads": reads}
+
+
+def read_references(policy, request, endpoint):
+    refs = {}
+    fields = [("policyAssignmentId", "assignments", "policyAssignments", "2023-04-01"),
+              ("policyDefinitionId", "definitions", "policyDefinitions", "2023-04-01"),
+              ("policySetDefinitionId", "initiatives", "policySetDefinitions", "2023-04-01"),
+              ("policyExemptionIds", "exemptions", "policyExemptions", "2022-07-01-preview")]
+    for row in policy["records"]:
+        for field, source, kind, version in fields:
+            ids = row.get(field) or []
+            for arm_id in ([ids] if isinstance(ids, str) else ids):
+                if isinstance(arm_id, str) and re.fullmatch(r"/[\w./() -]*providers/Microsoft.Authorization/"+kind+r"/[\w.() -]+", arm_id, re.I):
+                    refs[arm_id.lower()] = (source, arm_id, version)
+    return [read_pages(request, endpoint, rid, src, rid+"?api-version="+ver, single=True) for src, rid, ver in refs.values()]
+
+
+def main(directory, subscription=""):
+    output = collect(subscription)
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", dir=directory, delete=False) as handle:
+        temporary = handle.name
+        try:
+            json.dump(output, handle, separators=(",", ":"))
+            handle.close()
+            os.replace(temporary, os.path.join(directory, "assessment-evidence.json"))
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+'@
+        $assessmentSource | & $assessmentPython.Source - $OutputDir $Subscription
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Assessment evidence unavailable" }
+    } else { Write-Warning "Python 3 is required for assessment evidence" }
+}
 
 $logEntries = @($results | ForEach-Object {
     $entry = [ordered]@{ label = $_.Label; file = $_.File; status = $_.Status; elapsed = $_.Elapsed }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Azure Network Mapper - Data Export Script
-# Usage: ./export-azure-data.sh -s <subscription> [-g <resource-group>] [-l <location>] [-c <cloud>] [-t <tenant-id>] [--lighthouse]
+# Usage: ./export-azure-data.sh [-s <subscription>] [-g <resource-group>] [-l|-r <location>] [-o <output>] [-a] [-P <subscriptions>]
 #
 # Exports Azure resource data as JSON files for import into the mapper.
 # Supports: Commercial, GCC, GCC High, DoD cloud environments.
@@ -14,6 +14,10 @@ LOC=""
 CLOUD=""
 TENANT=""
 LIGHTHOUSE=false
+ALL_LOCATIONS=false
+PROFILES=""
+OUTDIR_OVERRIDE=""
+SKIP_GLOBAL=false
 EXPORTED=0
 EMPTY=0
 SKIPPED=0
@@ -21,12 +25,15 @@ EXPORT_LOG="["
 
 usage() {
   cat >&2 <<EOF
-Usage: $0 -s <subscription> [-g <resource-group>] [-l <location>] [-c <cloud>] [-t <tenant-id>] [--lighthouse]
+Usage: $0 [-s <subscription>] [-g <resource-group>] [-l|-r <location>] [-o <output>] [-a] [-P <subscriptions>]
 
 Options:
-  -s  Subscription name or ID (required)
+  -s  Subscription name or ID (default: current subscription)
   -g  Resource group filter
-  -l  Location/region filter (case-insensitive)
+  -l, -r  Location/region filter (case-insensitive; includes global evidence)
+  -o  Output directory
+  -a  Export each populated location to its own subfolder
+  -P  Comma-separated subscription names or IDs
   -c  Cloud environment: commercial, gcc, gcc-high, dod
   -t  Tenant ID (for cross-tenant / Lighthouse access)
   --lighthouse  Enable Lighthouse delegated access mode
@@ -40,6 +47,11 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --lighthouse) LIGHTHOUSE=true; shift ;;
+    --all-locations|-a) ALL_LOCATIONS=true; shift ;;
+    --skip-global) SKIP_GLOBAL=true; shift ;;
+    --subscriptions|-P)
+      if [[ $# -lt 2 || "$2" == -* ]]; then echo "ERROR: subscriptions requires a value" >&2; exit 1; fi
+      PROFILES="$2"; shift 2 ;;
     --cloud)
       if [[ $# -lt 2 || "$2" == -* ]]; then
         echo "ERROR: --cloud requires a value" >&2; exit 1
@@ -62,22 +74,18 @@ else
   set --
 fi
 
-while getopts "s:g:l:c:t:h" opt; do
+while getopts "s:g:l:r:o:c:t:h" opt; do
   case $opt in
     s) SUB="$OPTARG" ;;
     g) RG="$OPTARG" ;;
-    l) LOC="$OPTARG" ;;
+    l|r) LOC="$OPTARG" ;;
+    o) OUTDIR_OVERRIDE="$OPTARG" ;;
     c) CLOUD="$OPTARG" ;;
     t) TENANT="$OPTARG" ;;
     h) usage ;;
     *) usage ;;
   esac
 done
-
-if [ -z "$SUB" ]; then
-  echo "ERROR: Subscription (-s) is required" >&2
-  usage
-fi
 
 # --- Dependency checks ---
 
@@ -130,6 +138,40 @@ if ! az account show --only-show-errors &>/dev/null; then
   exit 1
 fi
 
+if [ -z "$SUB" ] && [ -z "$PROFILES" ]; then
+  SUB=$(az account show --query id -o tsv --only-show-errors)
+fi
+
+# Sweeps reuse this same collector so region filtering and child-resource commands agree.
+if [ -n "$PROFILES" ] || [ "$ALL_LOCATIONS" = true ]; then
+  ROOT_OUT="${OUTDIR_OVERRIDE:-azure-export-multi-$(date +%Y%m%d-%H%M%S)}"
+  IFS=',' read -r -a SUB_LIST <<< "${PROFILES:-$SUB}"
+  for sub in "${SUB_LIST[@]}"; do
+    sub=$(printf '%s' "$sub" | xargs)
+    sub_safe=$(printf '%s' "$sub" | tr ' /:' '---')
+    sub_out="$ROOT_OUT/$sub_safe"
+    if [ "$ALL_LOCATIONS" = true ]; then
+      locations=$(az resource list --subscription "$sub" --query "[?location!='global'].location" -o tsv --only-show-errors | sort -u)
+      first=true
+      for loc in $locations; do
+        child_args=(-s "$sub" -l "$loc" -o "$sub_out/$loc")
+        [ -n "$RG" ] && child_args+=(-g "$RG")
+        [ "$first" = false ] && child_args+=(--skip-global)
+        bash "$0" "${child_args[@]}"
+        first=false
+      done
+      if [ "$first" = true ]; then bash "$0" -s "$sub" -o "$sub_out"; fi
+    else
+      child_args=(-s "$sub" -o "$sub_out")
+      [ -n "$LOC" ] && child_args+=(-l "$LOC")
+      [ -n "$RG" ] && child_args+=(-g "$RG")
+      bash "$0" "${child_args[@]}"
+    fi
+  done
+  echo "Output directory: $ROOT_OUT"
+  exit 0
+fi
+
 # --- Set subscription ---
 
 echo "Setting subscription to: $SUB"
@@ -143,7 +185,7 @@ az account set --subscription "$SUB" --only-show-errors || {
 
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 SUB_SAFE=$(echo "$SUB" | tr ' /:' '---')
-OUTDIR="azure-export-${SUB_SAFE}-${TIMESTAMP}"
+OUTDIR="${OUTDIR_OVERRIDE:-azure-export-${SUB_SAFE}-${TIMESTAMP}}"
 ERRLOG="$OUTDIR/.export-errors.log"
 mkdir -p "$OUTDIR"
 echo "Output directory: $OUTDIR"
@@ -164,17 +206,19 @@ fi
 # --- Helper: log entry for export log ---
 
 log_entry() {
-  local label="$1" file="$2" status="$3"
-  shift 3
-  local extra=""
-  if [ "$#" -ge 1 ]; then extra=",\"bytes\":$1"; fi
-  if [ "$#" -ge 2 ]; then extra="$extra,\"items\":$2"; fi
-  if [ "$#" -ge 3 ]; then
-    local escaped
-    escaped=$(echo "$3" | sed 's/"/\\"/g' | head -c 120)
-    extra="$extra,\"detail\":\"$escaped\""
-  fi
-  EXPORT_LOG="${EXPORT_LOG}{\"label\":\"$label\",\"file\":\"$file\",\"status\":\"$status\"${extra}},"
+  local entry
+  entry=$(python3 -c '
+import json, sys
+args = sys.argv[1:]
+entry = dict(zip(("label", "file", "status"), args[:3]))
+for key, value in zip(("bytes", "items"), args[3:5]):
+    if value.isdigit():
+        entry[key] = int(value)
+if len(args) > 5:
+    entry["detail"] = args[5][:120]
+print(json.dumps(entry))
+' "$@")
+  EXPORT_LOG="${EXPORT_LOG}${entry},"
 }
 
 # --- Helper: export az command output with error capture, empty detection, and location filter ---
@@ -190,17 +234,18 @@ run_cmd() {
 
   if "$@" > "$tmpfile" 2>"$errfile"; then
     # Apply location filter if specified (case-insensitive)
-    if [ -n "$LOC" ]; then
+    if [ -n "$LOC" ] || [ "$SKIP_GLOBAL" = true ]; then
       python3 -c "
 import json, sys
 with open(sys.argv[1]) as f:
     data = json.load(f)
 loc = sys.argv[2].lower()
+include_global = sys.argv[4] != 'true'
 if isinstance(data, list):
-    data = [r for r in data if r.get('location', '').lower() == loc]
+    data = [r for r in data if (include_global if str(r.get('location') or '').lower() in ('', 'global') else not loc or str(r.get('location')).lower() == loc)]
 with open(sys.argv[3], 'w') as f:
     json.dump(data, f, indent=2)
-" "$tmpfile" "$LOC" "$OUTDIR/$outfile" 2>/dev/null || mv "$tmpfile" "$OUTDIR/$outfile"
+" "$tmpfile" "$LOC" "$OUTDIR/$outfile" "$SKIP_GLOBAL" 2>/dev/null || mv "$tmpfile" "$OUTDIR/$outfile"
     else
       mv "$tmpfile" "$OUTDIR/$outfile"
     fi
@@ -267,12 +312,18 @@ iterate_export() {
 
   while IFS=$'\t' read -r iname irg; do
     [ -z "$iname" ] && continue
-    # Build command by replacing placeholders
-    local cmd_str="$*"
-    cmd_str="${cmd_str//__NAME__/$iname}"
-    cmd_str="${cmd_str//__RG__/$irg}"
+    irg="${irg%$'\r'}"
+    # Replace complete placeholder arguments without reinterpreting names as shell code.
+    local cmd_args=() arg
+    for arg in "$@"; do
+      case "$arg" in
+        __NAME__) cmd_args+=("$iname") ;;
+        __RG__) cmd_args+=("$irg") ;;
+        *) cmd_args+=("$arg") ;;
+      esac
+    done
     local result
-    result=$(eval "$cmd_str" 2>/dev/null || echo "[]")
+    result=$("${cmd_args[@]}" 2>/dev/null || echo "[]")
     merged=$(merge_json "$merged" "$result" 2>/dev/null || echo "$merged")
     item_count=$((item_count + 1))
   done < <(echo "$list_json" | python3 -c "
@@ -331,7 +382,7 @@ run_cmd "DDoS Protection Plans" "ddos-protection.json" az network ddos-protectio
 # Subnets (per VNet — requires iterating)
 VNET_JSON=$(cat "$OUTDIR/vnets.json" 2>/dev/null || echo "[]")
 iterate_export "Subnets" "subnets.json" "$VNET_JSON" \
-  "az network vnet subnet list --vnet-name __NAME__ -g __RG__ ${COMMON[*]} -o json"
+  az network vnet subnet list --vnet-name __NAME__ -g __RG__ "${COMMON[@]}" -o json
 
 echo ""
 echo "== Gateways ====================================="
@@ -362,7 +413,7 @@ echo "== Connectivity ================================="
 
 # VNet Peerings (per VNet)
 iterate_export "VNet Peerings" "peerings.json" "$VNET_JSON" \
-  "az network vnet peering list --vnet-name __NAME__ -g __RG__ ${COMMON[*]} -o json"
+  az network vnet peering list --vnet-name __NAME__ -g __RG__ "${COMMON[@]}" -o json
 
 run_cmd "VPN Connections" "vpn-connections.json" az network vpn-connection list "${COMMON_RG[@]}" -o json
 run_cmd "vWANs" "vwans.json" az network vwan list "${COMMON_RG[@]}" -o json
@@ -426,7 +477,7 @@ fi
 
 # Private DNS Zone VNet Links (iterate private zones)
 iterate_export "Private DNS Zone Links" "private-dns-links.json" "$PDNS_ZONE_JSON" \
-  "az network private-dns link vnet list --zone-name __NAME__ -g __RG__ ${COMMON[*]} -o json"
+  az network private-dns link vnet list --zone-name __NAME__ -g __RG__ "${COMMON[@]}" -o json
 
 echo ""
 echo "== Security & Edge =============================="
@@ -441,7 +492,7 @@ run_cmd "SQL Servers" "sql-servers.json" az sql server list "${COMMON_RG[@]}" -o
 # SQL Databases (per server)
 SQL_SERVER_JSON=$(cat "$OUTDIR/sql-servers.json" 2>/dev/null || echo "[]")
 iterate_export "SQL Databases" "sql-databases.json" "$SQL_SERVER_JSON" \
-  "az sql db list -s __NAME__ -g __RG__ ${COMMON[*]} -o json"
+  az sql db list -s __NAME__ -g __RG__ "${COMMON[@]}" -o json
 
 run_cmd "Redis Caches" "redis-caches.json" az redis list "${COMMON_RG[@]}" -o json
 run_cmd "Cosmos DB Accounts" "cosmos-accounts.json" az cosmosdb list "${COMMON_RG[@]}" -o json
@@ -491,6 +542,150 @@ run_cmd "ML Workspaces" "ml-workspaces.json" az ml workspace list "${COMMON_RG[@
 run_cmd "Purview Accounts" "purview-accounts.json" az purview account list "${COMMON_RG[@]}" -o json
 
 # ==========================================
+# Collect assessment evidence separately so a denied source leaves inventory usable.
+if [ "$SKIP_GLOBAL" = false ]; then
+  # Embedded from collect-assessment.py by build.js so the download works on its own.
+  if ! python3 - "$OUTDIR" "$SUB" <<'AZURE_ASSESSMENT_PY'
+"""Read native Azure assessments for one subscription using the signed-in Azure CLI."""
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from urllib.parse import urlsplit
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def az(*args):
+    launcher = ["az"]
+    if os.name == "nt":
+        cli_path = shutil.which("az")
+        if not cli_path:
+            raise RuntimeError("Azure CLI is unavailable")
+        runtime = os.path.join(os.path.dirname(cli_path), "..", "python.exe")
+        if not os.path.isfile(runtime):
+            raise RuntimeError("Azure CLI Python runtime unavailable")
+        launcher = [runtime, "-Im", "azure.cli"]
+    command = [*launcher, *args, "--only-show-errors", "--output", "json"]
+    for attempt in range(3):
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+        detail = result.stderr.lower()
+        if re.search(r"forbidden|authorizationfailed|unauthorized|accessdenied|\b40[13]\b", detail):
+            raise RuntimeError("403 denied")
+        if not re.search(r"throttl|too many requests|\b(429|50[0234])\b", detail):
+            raise RuntimeError("Azure CLI request failed")
+        if attempt < 2:
+            time.sleep(2 ** attempt)
+    raise RuntimeError("Transient request failed after three attempts")
+
+
+def trusted(endpoint, url):
+    home, target = urlsplit(endpoint), urlsplit(url)
+    return target.scheme == "https" and home.netloc == target.netloc and not target.username and not target.fragment
+
+
+def read_pages(request, endpoint, scope, source, path, method="GET", body=None, single=False):
+    read = {"source": source, "scope": scope, "status": "complete", "records": [], "time": now()}
+    url, visited = endpoint + path, set()
+    try:
+        while url:
+            same_query = urlsplit(url).path.casefold() == urlsplit(endpoint + path).path.casefold()
+            if not trusted(endpoint, url) or url in visited or (method == "POST" and not same_query):
+                raise RuntimeError("Invalid continuation link")
+            page = request(method, url, body)
+            rows = [page] if single else page.get("value", page.get("data"))
+            if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+                raise ValueError("Invalid Azure response")
+            read["records"].extend(rows)
+            visited.add(url)
+            url = None if single else page.get("@odata.nextLink") or page.get("nextLink")
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, TypeError, AttributeError) as error:
+        read["status"] = "partial" if visited else ("denied" if "403" in str(error) else "unavailable")
+        read["reason"] = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+    read["time"] = now()
+    return read
+
+
+def collect(subscription):
+    selection = ["--subscription", subscription] if subscription else []
+    account = az("account", "show", *selection)
+    sub = str(uuid.UUID(account["id"]))
+    tenant = str(uuid.UUID(account["tenantId"]))
+    cloud = az("cloud", "show", "--name", account["environmentName"])
+    endpoint = cloud["endpoints"]["resourceManager"].rstrip("/")
+    if not trusted(endpoint, endpoint):
+        raise ValueError("Invalid Resource Manager endpoint")
+    scope = "/subscriptions/" + sub
+    def request(method, url, body):
+        args = ["rest", "--subscription", sub, "--method", method, "--url", url,
+                "--resource", cloud["endpoints"].get("activeDirectoryResourceId") or endpoint]
+        if body is not None:
+            args.extend(["--body", json.dumps(body)])
+        return az(*args)
+    def fetch(source, path, method="GET", body=None):
+        return read_pages(request, endpoint, scope, source, path, method, body)
+    policy = fetch("policy", scope + "/providers/Microsoft.PolicyInsights/policyStates/latest/queryResults?api-version=2024-10-01&$expand=PolicyEvaluationDetails", "POST")
+    reads = [policy, fetch("defender", scope + "/providers/Microsoft.Security/assessments?api-version=2020-01-01"),
+             fetch("storage", scope + "/providers/Microsoft.Storage/storageAccounts?api-version=2023-05-01"),
+             fetch("exemptions", scope + "/providers/Microsoft.Authorization/policyExemptions?api-version=2022-07-01-preview")]
+    ancestry = {"subscriptions": [sub], "query": "ResourceContainers | where type =~ 'microsoft.resources/subscriptions' | project id, ancestors=properties.managementGroupAncestorsChain"}
+    reads.append(fetch("ancestry", "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01", "POST", ancestry))
+    storage = next(read for read in reads if read["source"] == "storage")
+    for account_row in storage["records"]:
+        resource = account_row.get("id", "")
+        if not isinstance(resource, str) or not re.fullmatch(re.escape(scope)+r"/resourceGroups/[^/?#]+/providers/Microsoft.Storage/storageAccounts/[a-z0-9]+",resource,re.I):
+            continue
+        if "privateEndpointConnections" not in (account_row.get("properties") or {}):
+            reads.append(read_pages(request, endpoint, resource, "storage", resource+"?api-version=2023-05-01", single=True))
+    reads.extend(read_references(policy, request, endpoint))
+    return {"format": "azure-assessment", "version": 1, "id": str(uuid.uuid4()), "capturedAt": now(),
+            "tenantId": tenant, "cloud": cloud["name"], "scope": scope, "reads": reads}
+
+
+def read_references(policy, request, endpoint):
+    refs = {}
+    fields = [("policyAssignmentId", "assignments", "policyAssignments", "2023-04-01"),
+              ("policyDefinitionId", "definitions", "policyDefinitions", "2023-04-01"),
+              ("policySetDefinitionId", "initiatives", "policySetDefinitions", "2023-04-01"),
+              ("policyExemptionIds", "exemptions", "policyExemptions", "2022-07-01-preview")]
+    for row in policy["records"]:
+        for field, source, kind, version in fields:
+            ids = row.get(field) or []
+            for arm_id in ([ids] if isinstance(ids, str) else ids):
+                if isinstance(arm_id, str) and re.fullmatch(r"/[\w./() -]*providers/Microsoft.Authorization/"+kind+r"/[\w.() -]+", arm_id, re.I):
+                    refs[arm_id.lower()] = (source, arm_id, version)
+    return [read_pages(request, endpoint, rid, src, rid+"?api-version="+ver, single=True) for src, rid, ver in refs.values()]
+
+
+def main(directory, subscription=""):
+    output = collect(subscription)
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", dir=directory, delete=False) as handle:
+        temporary = handle.name
+        try:
+            json.dump(output, handle, separators=(",", ":"))
+            handle.close()
+            os.replace(temporary, os.path.join(directory, "assessment-evidence.json"))
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+AZURE_ASSESSMENT_PY
+  then echo "Assessment evidence unavailable" >&2; fi
+fi
 # Export log + Summary
 # ==========================================
 

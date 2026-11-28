@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'">
 <title>Azure Network Topology Map</title>
 <script>
@@ -33,13 +33,14 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
 <!-- OPTIMIZED: Bundled locally to eliminate CDN dependency (was cdnjs.cloudflare.com) -->
 <script src="libs/d3.custom.min.js"></script>
 <script src="libs/jszip.min.js"></script>
-<script src="dist/app.bundle.js?v=969770b3"></script>
+<script src="dist/app.bundle.js?v=fe13fb63"></script>
 <link rel="stylesheet" href="src/styles/main.css?v=5">
+<link rel="stylesheet" href="src/styles/assessment.css">
 </head>
 <body>
 <!-- #endregion HTML HEAD & SCRIPTS -->
 <!-- #region HTML SIDEBAR -->
-<div class="sidebar">
+<div class="sidebar" id="sidebar">
   <div class="sidebar-header">
     <div class="brand-row">
       <div class="brand-icon"><img src="logo.png" alt="Logo" style="width:28px;height:28px;object-fit:contain"></div>
@@ -50,15 +51,15 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
       <select id="cloudEnvSelector" style="width:100%;background:var(--bg-input);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);font-family:'Segoe UI',system-ui,sans-serif;font-size:10px;padding:4px 6px">
         <option value="commercial">Azure Commercial</option>
         <option value="gcc">Azure GCC</option>
-        <option value="gcchigh">Azure GCC High</option>
+        <option value="gcc-high">Azure GCC High</option>
         <option value="dod">Azure DoD</option>
       </select>
     </div>
     <div class="global-txt-ctrl">
       <span class="gtc-label">Text Size</span>
-      <button class="gtc-btn" id="gTxtDown">-</button>
+      <button class="gtc-btn" id="gTxtDown" aria-label="Decrease map text size">-</button>
       <span class="gtc-val" id="gTxtVal">100%</span>
-      <button class="gtc-btn" id="gTxtUp">+</button>
+      <button class="gtc-btn" id="gTxtUp" aria-label="Increase map text size">+</button>
       <span style="flex:1"></span>
       <button class="gtc-btn theme-toggle" id="themeToggle" title="Toggle light/dark mode" onclick="toggleTheme()">&#9734;</button>
     </div>
@@ -90,14 +91,9 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
 </div>
 <!-- #endregion HTML SIDEBAR -->
 <!-- #region HTML MAIN CONTENT -->
-<button class="sidebar-toggle" id="sidebarToggle" title="Toggle sidebar">&#x25C0;</button>
+<button class="sidebar-toggle" id="sidebarToggle" aria-controls="sidebar" aria-expanded="true" aria-label="Close sidebar" title="Close sidebar">&#x25C0;</button>
 <div class="main">
   <div class="grid-bg"></div>
-  <div class="design-banner" id="designBanner">
-    <span class="db-title">Design Mode</span>
-    <span class="db-shortcuts"><kbd>D</kbd> toggle &nbsp;<kbd>Z</kbd> undo &nbsp;<kbd>E</kbd> export plan</span>
-    <button class="db-close" id="designBannerClose" title="Hide banner">&times;</button>
-  </div>
   <div class="loading-overlay" id="loadingOverlay"><div style="width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--accent-cyan);border-radius:50%;animation:spin 1s linear infinite"></div><div style="font-family:'Segoe UI',system-ui,sans-serif;font-size:11px;color:var(--text-muted)">Rendering map...</div></div>
   <div class="copy-toast" id="copyToast">Copied!</div>
   <div class="empty-state" id="emptyState" style="display:none"><div class="icon">&#9700;</div><h2 id="emptyTitle">No data loaded</h2><p id="emptyDesc">Paste Azure CLI JSON exports and click Render Map</p><button class="design-btn" id="emptyDesignBtn" style="display:none;margin-top:12px;padding:8px 20px;font-size:11px">Create VNet from Scratch</button></div>
@@ -117,6 +113,11 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
     <div class="landing-card" id="lc-compliance" style="cursor:pointer"><h3>Compliance Engine</h3><p>30+ automated checks with remediation CLI, OPA Rego &amp; Checkov export</p></div>
     <div class="landing-card" id="lc-flow" style="cursor:pointer"><h3>Flow Analysis</h3><p>Trace ingress/egress paths, bastion chains &amp; access tier classification</p></div>
     <div class="landing-card" id="lc-design" style="cursor:pointer"><h3>Design Mode</h3><p>Propose infrastructure changes with live preview and Azure CLI export</p></div>
+    <button type="button" id="openAssessment" class="landing-card"
+            aria-labelledby="assessmentCardTitle" aria-describedby="assessmentCardDescription">
+      <span id="assessmentCardTitle" class="landing-card-title">Subscription Assessments</span>
+      <span id="assessmentCardDescription" class="landing-card-description">Compare control results and inspect evidence on the subscription map.</span>
+    </button>
     <div class="landing-card" id="lc-multisub" style="cursor:pointer"><h3>Multi-Subscription</h3><p>Import multiple subscriptions side-by-side with automatic boundary grouping</p></div>
     <div class="landing-card" id="lc-budr" style="cursor:pointer"><h3>Backup &amp; DR</h3><p>Audit backup coverage, retention gaps &amp; disaster recovery readiness</p></div>
     <div class="landing-card" id="lc-reports" style="cursor:pointer"><h3>Report Builder</h3><p>Generate executive, compliance &amp; architecture reports in HTML or XLSX</p></div>
@@ -142,56 +143,116 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
     <div class="legend-item"><div class="legend-swatch" style="border:1.5px dashed var(--vnet-stroke);background:transparent"></div>VNet Boundary</div>
     <div class="legend-hint">Click subnets for full details | Hover to trace routes</div>
   </div>
-  <div class="zoom-controls">
-    <button class="zoom-btn" id="zoomIn">+</button>
-    <button class="zoom-btn" id="zoomOut">-</button>
-    <button class="zoom-btn" id="zoomFit">~</button>
-    <div id="zoomLevel" style="font-family:'Segoe UI',system-ui,sans-serif;font-size:9px;color:var(--text-muted);text-align:center;padding:2px 0;min-width:32px">100%</div>
-    <div id="detailBtns" style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:4px;border-top:1px solid var(--border);padding-top:4px">
-      <button class="zoom-btn wide" id="btnExpand" title="Show all resources with nested details">Expand</button>
-      <button class="zoom-btn wide" id="btnCollapse" title="Collapse to VNets and subnet names only">Collapse</button>
-    </div>
-    <div style="margin-top:6px;border-top:1px solid var(--border);padding-top:6px;position:relative;display:flex;flex-direction:column;align-items:center">
-      <button class="design-btn" id="designToggle" title="Enter Design Mode to propose changes">Design</button>
-      <div class="design-help" id="designHelp">
-        <div class="dh-title">Design Mode</div>
-        <div style="margin-bottom:6px">Plan infrastructure changes with live visual preview and Azure CLI export.</div>
-        <ul>
-          <li><b>Click VNets</b> to add subnets, gateways, NSGs</li>
-          <li><b>Click subnets</b> to split, add resources, routes</li>
-          <li><b>Change log</b> tracks all changes with undo</li>
-          <li><b>Export</b> generates Azure CLI commands</li>
-        </ul>
-      </div>
-    </div>
-  </div>
   <div class="change-log" id="changeLog"></div>
-  <div class="export-bar collapsed" id="exportBar">
-    <div class="eb-row">
-      <div class="eb-layout-controls">
-        <label class="eb-label">Layout</label>
-        <select id="layoutMode" class="eb-select">
-          <option value="grid">Grid (columns)</option>
-          <option value="landingzone">Landing Zone (hub-spoke)</option>
-          <option value="executive">Executive Overview</option>
-        </select>
-        <input type="text" id="hubVpcName" class="eb-select" placeholder="Hub VNet name (auto)" style="width:120px;display:none" title="Specify hub VNet name or leave blank for auto-detect">
-      </div>
-      <button class="eb-toggle" id="ebToggle">Export &#9654;</button>
+  <div class="map-workbench">
+    <!-- Multi-Subscription Merge Banner -->
+    <div class="account-merge-banner" id="mergeBanner" style="display:none">
+      <span class="merge-label" id="mergeBannerLabel">MULTI-SUBSCRIPTION VIEW</span>
+      <span id="mergeAcctChips" style="display:flex;gap:4px;align-items:center"></span>
+      <button id="mergeExitBtn">Exit Merge</button>
+      <button id="mergeBannerCollapse" title="Collapse banner" aria-expanded="true" aria-controls="mergeAcctChips mergeExitBtn" style="padding:2px 6px;font-size:9px">&#9650;</button>
     </div>
-    <button class="export-btn" id="expPng">PNG Image<span>Auto-scaled to fit</span></button>
-    <button class="export-btn" id="expVsdx" style="border-color:var(--accent-green)">Visio VSDX<span>Import into Lucidchart</span></button>
-    <button class="export-btn" id="expLucidDl">Lucid File (.lucid)<span>Download for manual import</span></button>
-    <button class="export-btn" id="expTerraform" style="border-color:#c084fc">Terraform HCL<span>Infrastructure as Code</span></button>
-    <button class="export-btn" id="expArmTemplate" style="border-color:#f59e0b">ARM Template<span>JSON template</span></button>
-    <button class="export-btn" id="expBicep" style="border-color:#38bdf8">Bicep<span>Azure Bicep template</span></button>
+    <div class="design-banner" id="designBanner">
+      <span class="db-title">Design Mode</span>
+      <span class="db-shortcuts"><kbd>D</kbd> toggle &nbsp;<kbd>Z</kbd> undo &nbsp;<kbd>E</kbd> export plan</span>
+      <button class="db-close" id="designBannerClose" title="Hide banner">&times;</button>
+    </div>
+    <header class="map-workbench-header">
+      <div class="assessment-heading">
+        <button type="button" id="assessmentBackToMap" class="assessment-back"><span aria-hidden="true">←</span> Back to map</button>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg>
+        <div><h2>Subscription Assessments</h2><div class="assessment-totals" id="assessmentTotals"></div></div>
+      </div>
+      <div class="map-workbench-tools">
+        <div class="zoom-controls">
+          <button class="zoom-btn" id="zoomIn" aria-label="Zoom in">+</button>
+          <button class="zoom-btn" id="zoomOut" aria-label="Zoom out">-</button>
+          <button class="zoom-btn" id="zoomFit" aria-label="Fit map to view">~</button>
+          <div id="zoomLevel" style="font-family:'Segoe UI',system-ui,sans-serif;font-size:9px;color:var(--text-muted);text-align:center;padding:2px 0;min-width:32px">100%</div>
+          <div id="detailBtns" style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:4px;border-top:1px solid var(--border);padding-top:4px">
+            <button class="zoom-btn wide" id="btnExpand" title="Show all resources with nested details">Expand</button>
+            <button class="zoom-btn wide" id="btnCollapse" title="Collapse to VNets and subnet names only">Collapse</button>
+          </div>
+          <div class="design-control">
+            <button class="design-btn" id="designToggle" title="Enter Design Mode to propose changes">Design</button>
+            <div class="design-help" id="designHelp">
+              <div class="dh-title">Design Mode</div>
+              <div style="margin-bottom:6px">Plan infrastructure changes with live visual preview and Azure CLI export.</div>
+              <ul>
+                <li><b>Click VNets</b> to add subnets, gateways, NSGs</li>
+                <li><b>Click subnets</b> to split, add resources, routes</li>
+                <li><b>Change log</b> tracks all changes with undo</li>
+                <li><b>Export</b> generates Azure CLI commands</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="export-bar collapsed" id="exportBar">
+          <div class="eb-row">
+            <div class="eb-layout-controls">
+              <label class="eb-label" for="layoutMode">Layout</label>
+              <select id="layoutMode" class="eb-select">
+                <option value="grid">Grid (columns)</option>
+                <option value="subscription">Subscriptions</option>
+                <option value="landingzone">Landing Zone (hub-spoke)</option>
+                <option value="executive">Executive Overview</option>
+              </select>
+              <input type="text" id="hubVpcName" class="eb-select" placeholder="Hub VNet name (auto)" style="width:120px;display:none" title="Specify hub VNet name or leave blank for auto-detect">
+            </div>
+            <button class="eb-toggle" id="ebToggle">Export &#9654;</button>
+          </div>
+          <button class="export-btn" id="expPng">PNG Image<span>Auto-scaled to fit</span></button>
+          <button class="export-btn" id="expVsdx" style="border-color:var(--accent-green)">Visio VSDX<span>Import into Lucidchart</span></button>
+          <button class="export-btn" id="expLucidDl">Lucid File (.lucid)<span>Download for manual import</span></button>
+          <button class="export-btn" id="expTerraform" style="border-color:#c084fc">Terraform HCL<span>Infrastructure as Code</span></button>
+          <button class="export-btn" id="expArmTemplate" style="border-color:#f59e0b">ARM Template<span>JSON template</span></button>
+          <button class="export-btn" id="expBicep" style="border-color:#38bdf8">Bicep<span>Azure Bicep template</span></button>
+        </div>
+      </div>
+    </header>
+    <section id="assessmentView" aria-label="Subscription assessment map" hidden></section>
+    <div id="bottomToolbar" class="dock-toolbar">
+      <button type="button" id="mapAssessmentsBtn" class="dock-btn cyan" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg>Subscription Assessments</button>
+      <div class="dock-group">
+        <span class="dock-label">FILE</span>
+        <button id="saveProjectBtn" class="dock-btn green" title="Save project to file (Ctrl+S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save</button>
+        <button id="loadProjectBtn" class="dock-btn orange" title="Load project from file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>Open</button>
+        <button id="scanAzureBtn" class="dock-btn amber" style="display:none" title="Scan Azure subscription via CLI"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path d="M9 12l2 2 4-4"/></svg>Scan Azure</button>
+      </div>
+      <div class="dock-group">
+        <span class="dock-label">ANALYZE</span>
+        <button id="searchBtn" class="dock-btn" title="Search resources (/)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Search</button>
+        <button id="compareBtn" class="dock-btn mint" title="Compare with another snapshot (Shift+D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><path d="M14 3h7v7M3 14h7v7"/></svg>Compare</button>
+        <button id="timelineBtn" class="dock-btn cyan" title="Snapshot timeline (H)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>History</button>
+      </div>
+      <div class="dock-group">
+        <span class="dock-label">DASHBOARDS</span>
+        <button id="compDashBtn" class="dock-btn cyan" title="Compliance dashboard (Shift+C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>Compliance</button>
+        <button id="budrBtn" class="dock-btn green" title="Backup & DR assessment (Shift+B)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>BUDR</button>
+        <button id="inventoryBtn" class="dock-btn orange" title="Resource inventory (Shift+I)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Inventory</button>
+        <button id="govBtn" class="dock-btn purple" title="Governance dashboard (Shift+G)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Governance</button>
+        <button id="reportsBtn" class="dock-btn amber" title="Report builder (Shift+R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>Reports</button>
+      </div>
+      <div class="dock-group">
+        <span class="dock-label">NETWORK</span>
+        <button id="flowBtn" class="dock-btn cyan" title="Trace traffic flow (Shift+T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>Trace</button>
+        <button id="flowAnalysisBtn" class="dock-btn green" title="Auto-discover traffic flows (Shift+F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>Flows</button>
+        <button id="firewallBtn" class="dock-btn red" title="Open firewall editor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Firewall</button>
+      </div>
+      <div class="dock-group">
+        <span class="dock-label">VIEW</span>
+        <button id="notesBtn" class="dock-btn orange" title="Annotations and notes (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>Notes</button>
+        <button id="accountsBtn" class="dock-btn purple" title="Multi-subscription view (Shift+A)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>Subscriptions</button>
+        <button id="helpBtn" class="dock-btn help" title="Help and keyboard shortcuts (?)">?</button>
+      </div>
+    </div>
   </div>
   <!-- IaC Export Modal -->
   <div class="iac-modal" id="iacModal">
     <div class="iac-box">
       <div class="iac-header">
         <h3 id="iacTitle">Export as Terraform HCL</h3>
-        <button class="iac-close" id="iacClose">&times;</button>
+        <button class="iac-close" id="iacClose" aria-label="Close infrastructure export">&times;</button>
       </div>
       <div class="iac-opts">
         <label>Mode <select id="iacMode"><option value="import">Import Existing</option><option value="create">Create New (Design Only)</option><option value="recreate">Full Recreate</option></select></label>
@@ -212,7 +273,7 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
     <div class="iac-box" style="width:min(600px,90vw)">
       <div class="iac-header">
         <h3>Export Report</h3>
-        <button class="iac-close" id="compExportClose">&times;</button>
+        <button class="iac-close" id="compExportClose" aria-label="Close compliance export">&times;</button>
       </div>
       <div class="iac-opts" style="flex-direction:column;align-items:stretch;gap:10px;padding:12px">
         <div style="display:flex;gap:12px;font-family:'Segoe UI',system-ui,sans-serif;font-size:calc(11px * var(--txt-scale,1))">
@@ -261,60 +322,26 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
       </div>
     </div>
   </div>
-  <div id="bottomToolbar" class="dock-toolbar">
-    <div class="dock-group">
-      <span class="dock-label">FILE</span>
-      <button id="saveProjectBtn" class="dock-btn green" title="Save project to file (Ctrl+S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save</button>
-      <button id="loadProjectBtn" class="dock-btn orange" title="Load project from file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>Open</button>
-      <button id="scanAzureBtn" class="dock-btn amber" style="display:none" title="Scan Azure subscription via CLI"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path d="M9 12l2 2 4-4"/></svg>Scan Azure</button>
-    </div>
-    <div class="dock-group">
-      <span class="dock-label">ANALYZE</span>
-      <button id="searchBtn" class="dock-btn" title="Search resources (/)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Search</button>
-      <button id="compareBtn" class="dock-btn mint" title="Compare with another snapshot (Shift+D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><path d="M14 3h7v7M3 14h7v7"/></svg>Compare</button>
-      <button id="timelineBtn" class="dock-btn cyan" title="Snapshot timeline (H)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>History</button>
-    </div>
-    <div class="dock-group">
-      <span class="dock-label">DASHBOARDS</span>
-      <button id="compDashBtn" class="dock-btn cyan" title="Compliance dashboard (Shift+C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>Compliance</button>
-      <button id="budrBtn" class="dock-btn green" title="Backup & DR assessment (Shift+B)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>BUDR</button>
-      <button id="inventoryBtn" class="dock-btn orange" title="Resource inventory (Shift+I)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Inventory</button>
-      <button id="govBtn" class="dock-btn purple" title="Governance dashboard (Shift+G)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Governance</button>
-      <button id="reportsBtn" class="dock-btn amber" title="Report builder (Shift+R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>Reports</button>
-    </div>
-    <div class="dock-group">
-      <span class="dock-label">NETWORK</span>
-      <button id="flowBtn" class="dock-btn cyan" title="Trace traffic flow (Shift+T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>Trace</button>
-      <button id="flowAnalysisBtn" class="dock-btn green" title="Auto-discover traffic flows (Shift+F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>Flows</button>
-      <button id="firewallBtn" class="dock-btn red" title="Open firewall editor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Firewall</button>
-    </div>
-    <div class="dock-group">
-      <span class="dock-label">VIEW</span>
-      <button id="notesBtn" class="dock-btn orange" title="Annotations and notes (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>Notes</button>
-      <button id="accountsBtn" class="dock-btn purple" title="Multi-subscription view (Shift+A)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>Subscriptions</button>
-      <button id="helpBtn" class="dock-btn help" title="Help and keyboard shortcuts (?)">?</button>
-    </div>
-  </div>
   <input type="file" id="loadProjectInput" accept=".azuremap,.json" style="display:none">
   <input type="file" id="importReportInput" accept=".html,.htm" style="display:none">
   <!-- Scan Azure Modal (Electron only) -->
   <div id="scanModal" style="display:none;position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.7);align-items:center;justify-content:center">
-    <div style="background:#111827;border:1px solid var(--border);border-radius:12px;padding:28px;width:420px;max-height:80vh;overflow:auto;font-family:'Segoe UI',system-ui,sans-serif">
-      <h3 style="margin:0 0 16px;color:#f59e0b;font-size:14px">Scan Azure Subscription</h3>
+    <div class="scan-dialog" role="dialog" aria-modal="true" aria-labelledby="scanTitle">
+      <h3 id="scanTitle">Scan Azure Subscription</h3>
       <div id="scanForm">
-        <label style="font-size:11px;color:var(--text-secondary);display:block;margin-bottom:4px">Azure Subscription</label>
-        <input id="scanProfile" style="width:100%;box-sizing:border-box;padding:6px 10px;background:#0b1120;border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-family:inherit;font-size:12px;margin-bottom:12px" placeholder="subscription name or ID">
-        <label style="font-size:11px;color:var(--text-secondary);display:block;margin-bottom:4px">Resource Group (blank = all)</label>
-        <input id="scanRegion" style="width:100%;box-sizing:border-box;padding:6px 10px;background:#0b1120;border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-family:inherit;font-size:12px;margin-bottom:16px" placeholder="my-resource-group">
-        <div style="display:flex;gap:8px;justify-content:flex-end">
-          <button id="scanCancel" style="padding:6px 16px;border-radius:6px;background:none;border:1px solid var(--border);color:var(--text-secondary);cursor:pointer;font-family:inherit;font-size:11px">Cancel</button>
-          <button id="scanStart" style="padding:6px 16px;border-radius:6px;background:#f59e0b;border:none;color:#000;cursor:pointer;font-family:inherit;font-size:11px;font-weight:600">Start Scan</button>
+        <label for="scanProfile">Azure Subscription</label>
+        <input id="scanProfile" placeholder="subscription name or ID">
+        <label for="scanRegion">Resource Group (blank = all)</label>
+        <input id="scanRegion" placeholder="my-resource-group">
+        <div class="scan-actions">
+          <button id="scanCancel">Cancel</button>
+          <button id="scanStart">Start Scan</button>
         </div>
       </div>
       <div id="scanProgress" style="display:none">
-        <pre id="scanLog" style="background:#0b1120;border:1px solid var(--border);border-radius:6px;padding:10px;font-size:10px;color:var(--text-secondary);max-height:300px;overflow:auto;white-space:pre-wrap;margin:0 0 12px"></pre>
-        <div style="display:flex;gap:8px;justify-content:flex-end">
-          <button id="scanAbort" style="padding:6px 16px;border-radius:6px;background:none;border:1px solid #ef4444;color:#ef4444;cursor:pointer;font-family:inherit;font-size:11px">Abort</button>
+        <pre id="scanLog"></pre>
+        <div class="scan-actions">
+          <button id="scanAbort">Abort</button>
         </div>
       </div>
     </div>
@@ -324,7 +351,7 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
     <span class="timeline-label" id="timelineLabel">Snapshots</span>
     <div class="timeline-dots" id="timelineDots"></div>
     <button id="snapBtn" style="background:none;border:1px solid var(--accent-cyan);color:var(--accent-cyan);padding:3px 10px;border-radius:4px;cursor:pointer;font-size:10px;font-family:'Segoe UI',system-ui,sans-serif" title="Take snapshot now">Snap</button>
-    <button id="timelineClose" style="background:none;border:1px solid var(--border);color:var(--text-muted);padding:3px 8px;border-radius:4px;cursor:pointer;font-size:10px;font-family:'Segoe UI',system-ui,sans-serif">X</button>
+    <button id="timelineClose" aria-label="Close timeline" style="background:none;border:1px solid var(--border);color:var(--text-muted);padding:3px 8px;border-radius:4px;cursor:pointer;font-size:10px;font-family:'Segoe UI',system-ui,sans-serif">X</button>
   </div>
   <!-- History viewing banner -->
   <div class="history-banner" id="historyBanner" style="display:none">
@@ -338,6 +365,7 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
       <h3>Annotations</h3>
       <div style="display:flex;gap:6px;align-items:center">
         <span id="noteCount" style="font-size:10px;color:var(--text-muted);font-family:'Segoe UI',system-ui,sans-serif"></span>
+        <button id="notesAddBtn" type="button" style="background:none;border:1px solid var(--accent-orange);color:var(--accent-orange);padding:4px 10px;border-radius:4px;cursor:pointer;font-size:11px;font-family:'Segoe UI',system-ui,sans-serif">Add Note</button>
         <button id="notesPanelClose" style="background:none;border:1px solid var(--border);color:var(--text-muted);padding:4px 10px;border-radius:4px;cursor:pointer;font-size:11px;font-family:'Segoe UI',system-ui,sans-serif">Close [Esc]</button>
       </div>
     </div>
@@ -379,13 +407,6 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
       <button id="mergeViewBtn" class="btn btn-primary" style="font-size:10px;padding:8px 12px">Merge View</button>
       <button id="captureCurrentBtn" class="btn btn-secondary" style="font-size:10px;padding:8px 12px">Capture Current</button>
     </div>
-  </div>
-  <!-- Multi-Subscription Merge Banner -->
-  <div class="account-merge-banner" id="mergeBanner" style="display:none">
-    <span class="merge-label" id="mergeBannerLabel" style="cursor:pointer" title="Click to collapse">MULTI-SUBSCRIPTION VIEW</span>
-    <span id="mergeAcctChips" style="display:flex;gap:4px;align-items:center"></span>
-    <button id="mergeExitBtn">Exit Merge</button>
-    <button id="mergeBannerCollapse" title="Collapse banner" style="padding:2px 6px;font-size:9px">&#9650;</button>
   </div>
   <!-- Flow Mode Banner -->
   <div class="flow-banner" id="flowBanner" style="display:none">
@@ -474,7 +495,7 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
     <div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:12px;max-width:600px;width:90%;max-height:80vh;overflow-y:auto;padding:24px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
         <h2 style="font-family:'Segoe UI',system-ui,sans-serif;font-size:16px;color:var(--accent-cyan)">Azure Mapper Guide</h2>
-        <button id="helpClose" style="background:none;border:none;color:var(--text-muted);font-size:20px;cursor:pointer">&times;</button>
+        <button id="helpClose" aria-label="Close keyboard shortcuts" style="background:none;border:none;color:var(--text-muted);font-size:20px;cursor:pointer">&times;</button>
       </div>
       <div style="font-size:13px;line-height:1.7;color:var(--text-secondary)">
         <h3 style="color:var(--accent-orange);font-size:13px;margin:12px 0 6px">Getting Started</h3>
@@ -538,18 +559,18 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
     <div class="dp-drag-handle" id="dpDragHandle"><div class="dp-drag-bar"></div></div>
     <div class="dp-header">
       <div style="min-width:0;flex:1"><div class="dp-title" id="dpTitle"></div><div class="dp-subtitle" id="dpSub"></div></div>
-      <button class="dp-close" id="dpClose">x</button>
+      <button class="dp-close" id="dpClose" aria-label="Close resource details">x</button>
     </div>
     <div class="dp-toolbar">
       <span class="dp-size-label">Text</span>
-      <button class="dp-size-btn" id="dpSizeDown">-</button>
-      <button class="dp-size-btn" id="dpSizeUp">+</button>
+      <button class="dp-size-btn" id="dpSizeDown" aria-label="Decrease detail text size">-</button>
+      <button class="dp-size-btn" id="dpSizeUp" aria-label="Increase detail text size">+</button>
       <button class="dp-size-btn" id="dpSizeReset" style="font-size:9px;width:auto;padding:0 6px">Reset</button>
       <span style="flex:1"></span>
-      <span class="dp-action-btn blue" id="dpExpandAll" style="display:none">Expand All</span>
-      <span class="dp-action-btn blue" id="dpCollapseAll" style="display:none">Collapse All</span>
-      <span class="dp-action-btn cyan" id="dpTraceFrom" style="display:none">Trace</span>
-      <span class="dp-action-btn" id="dpFullscreen" title="Toggle fullscreen"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 6V1h5M15 6V1h-5M1 10v5h5M15 10v5h-5"/></svg></span>
+      <button type="button" class="dp-action-btn blue" id="dpExpandAll" style="display:none">Expand All</button>
+      <button type="button" class="dp-action-btn blue" id="dpCollapseAll" style="display:none">Collapse All</button>
+      <button type="button" class="dp-action-btn cyan" id="dpTraceFrom" style="display:none">Trace</button>
+      <button type="button" class="dp-action-btn" id="dpFullscreen" title="Toggle fullscreen"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 6V1h5M15 6V1h-5M1 10v5h5M15 10v5h-5"/></svg></button>
     </div>
     <div class="dp-body" id="dpBody"></div>
   </div>
@@ -574,7 +595,7 @@ document.addEventListener('DOMContentLoaded',_initThemeBtn);
   </div>
 </div>
 <!-- #endregion HTML MAIN CONTENT -->
-<script src="dist/app-core.js?v=83a231a9"></script>
+<script src="dist/app-core.js?v=b49b0b4f"></script>
 <script>
 if(location.protocol==='https:'&&location.hostname!=='localhost'){
   ['/_vercel/insights/script.js','/_vercel/speed-insights/script.js'].forEach(function(src){

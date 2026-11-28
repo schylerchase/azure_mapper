@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,4 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run test:unit
       - run: npm run bundle:prod
+      - run: npx playwright install --with-deps chromium
+      - name: Check UI alignment and toolbar navigation
+        run: npx playwright test tests/assessment-layout.spec.js tests/dashboard-buttons.spec.js
       - run: npx electron-builder --linux --publish never

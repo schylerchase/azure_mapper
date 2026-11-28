@@ -13,9 +13,9 @@ export function generateDemo() {
   const _random = () => { _seed = ((_seed * 1664525 + 1013904223) | 0); return ((_seed >>> 0) / 0x100000000); };
 
   const SUB_ID = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
-  const TENANT_ID = 't1e2n3a4-n5t6-7890-abcd-tenant1234567';
-  const LH_SUB_ID = 'c9d8e7f6-5a4b-3c2d-1e0f-lighthouse12345';
-  const LH_TENANT_ID = 'l1h2t3e4-5678-90ab-cdef-lighthouse6789';
+  const TENANT_ID = 'a1e2a3a4-a5f6-4890-abcd-000000000001';
+  const LH_SUB_ID = 'c9d8e7f6-5a4b-4c2d-8e0f-000000000002';
+  const LH_TENANT_ID = 'b1b2b3e4-5678-40ab-8def-000000000003';
   const LOCATION = 'eastus2';
 
   function rid(rg, provider, type, name) {
@@ -1207,6 +1207,7 @@ export function generateDemo() {
     location: LOCATION,
     properties: {
       primaryEndpoints: { blob: 'https://stdataprodblob.blob.core.windows.net/', file: 'https://stdataprodblob.file.core.windows.net/', table: 'https://stdataprodblob.table.core.windows.net/', queue: 'https://stdataprodblob.queue.core.windows.net/' },
+      publicNetworkAccess: 'Disabled',
       provisioningState: 'Succeeded',
       supportsHttpsTrafficOnly: true,
       minimumTlsVersion: 'TLS1_2',
@@ -1227,6 +1228,7 @@ export function generateDemo() {
     location: LOCATION,
     properties: {
       primaryEndpoints: { blob: 'https://stdevlegacy001.blob.core.windows.net/' },
+      publicNetworkAccess: 'Enabled',
       provisioningState: 'Succeeded',
       supportsHttpsTrafficOnly: false,
       minimumTlsVersion: 'TLS1_0',
@@ -1247,6 +1249,7 @@ export function generateDemo() {
     location: LOCATION,
     properties: {
       primaryEndpoints: { blob: 'https://stdevpublic002.blob.core.windows.net/' },
+      publicNetworkAccess: 'Enabled',
       provisioningState: 'Succeeded',
       supportsHttpsTrafficOnly: true,
       minimumTlsVersion: 'TLS1_2',
