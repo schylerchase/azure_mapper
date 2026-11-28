@@ -53,6 +53,9 @@ if(_isElectron){
     const log=document.getElementById('scanLog');
     log.textContent+='\\n--- Scan complete ---\\n';
     if(files){
+      const errors=[];
+      const evidence=AzureAssessment.createEvidenceStore(()=>{},message=>errors.push(message));
+      evidence.extract(files);
       let matched=0;
       const textareas={};
       Object.entries(files).forEach(([fname,content])=>{
@@ -64,7 +67,9 @@ if(_isElectron){
         document.getElementById('scanModal').style.display='none';
         _loadProjectData({_format:'azuremap',_version:'1.0',textareas,
           accountLabel:document.getElementById('scanProfile').value.trim(),
-          layout:document.getElementById('layoutMode').value,annotations:{},designMode:false});
+          layout:evidence.all().length || errors.length?'subscription':document.getElementById('layoutMode').value,
+          assessmentEvidence:evidence.all(),annotations:{},designMode:false});
+        for(const message of errors)_assessmentErrors.add(message);
         AppNotifications.show('Azure scan complete: '+matched+' datasets loaded');
       },1500);
     } else {

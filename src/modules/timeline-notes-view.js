@@ -82,10 +82,11 @@ function _computeChecksum(textareas){
 function takeSnapshot(label,auto){
   const textareas={};
   document.querySelectorAll('.ji').forEach(el=>{const v=el.value.trim();if(v)textareas[el.id]=v});
-  if(!Object.keys(textareas).length)return null;
-  const checksum=_computeChecksum(textareas);
+  const assessmentEvidence=_assessmentStore.all();
+  if(!Object.keys(textareas).length&&!assessmentEvidence.length)return null;
+  const checksum=_computeChecksum({...textareas,_assessment:JSON.stringify(assessmentEvidence)});
   // Skip if identical to last snapshot
-  if(_snapshots.length>0){const last=_snapshots[_snapshots.length-1];if(JSON.stringify(last.textareas)===JSON.stringify(textareas))return null}
+  if(_snapshots.length>0){const last=_snapshots[_snapshots.length-1];if(JSON.stringify(last.textareas)===JSON.stringify(textareas)&&JSON.stringify(last.assessmentEvidence||[])===JSON.stringify(assessmentEvidence))return null}
   const snap={
     id:'snap-'+Date.now(),
     timestamp:new Date().toISOString(),
@@ -94,7 +95,7 @@ function takeSnapshot(label,auto){
     checksum:checksum,
     accountLabel:(document.getElementById('accountLabel')||{}).value||'',
     layout:(document.getElementById('layoutMode')||{}).value||'grid',
-    textareas:textareas,
+    textareas:textareas,assessmentEvidence,
     annotations:structuredClone(_annotations||{})
   };
   _snapshots.push(snap);
@@ -144,6 +145,7 @@ function _viewSnapshot(idx){
     document.querySelectorAll('.ji').forEach(el=>{_currentSnapshot[el.id]=el.value});
     _currentSnapshot._accountLabel=(document.getElementById('accountLabel')||{}).value||'';
     _currentSnapshot._layout=(document.getElementById('layoutMode')||{}).value||'grid';
+    _currentSnapshot.assessmentEvidence=_assessmentStore.all();
     _currentSnapshot._annotations=structuredClone(_annotations||{});
     _currentSnapshot._mergeSession={mode:_multiViewMode,contexts:_loadedContexts,backup:_singleCtxBackup};
     _currentSnapshot._designSession=typeof _designMode!=='undefined'&&_designMode?{
@@ -155,7 +157,7 @@ function _viewSnapshot(idx){
   if(_multiViewMode)exitMultiView({render:false});
   _loadedContexts=[];_mergedCtx=null;_singleCtxBackup=null;_prebuiltCtx=null;
   _renderAccountPanel();
-  _viewingHistory=true;
+  _viewingHistory=true;_assessmentStore.restore(snap);_assessmentInvestigation.reset();
   // Load snapshot data
   document.querySelectorAll('.ji').forEach(el=>{el.value='';el.className='ji'});
   Object.entries(snap.textareas||{}).forEach(([id,val])=>{
@@ -187,6 +189,7 @@ function _returnToCurrent(){
   });
   const al=document.getElementById('accountLabel');if(al)al.value=_currentSnapshot._accountLabel||'';
   const lm=document.getElementById('layoutMode');if(lm)lm.value=_currentSnapshot._layout||'grid';
+  _assessmentStore.restore(_currentSnapshot);_assessmentInvestigation.reset();
   if(_currentSnapshot._annotations)_annotations=structuredClone(_currentSnapshot._annotations);
   _saveAnnotations();
   _renderNotesPanel();
@@ -239,7 +242,7 @@ const _NOTES_KEY=NOTES_KEY;
 let _annotations={};// {resourceId: [{text,category,author,created,updated,pinned}]}
 let _annotationAuthor='';
 let _notesLoaded=false;
-function _ensureNotesLoaded(){if(_notesLoaded)return;_notesLoaded=true;try{const s=timelineStorageGet(_NOTES_KEY);if(s)_annotations=JSON.parse(s)}catch(e){}try{_annotationAuthor=timelineStorageGet('azureMapper_note_author')||''}catch(e){}}
+function _ensureNotesLoaded(){if(_notesLoaded)return;_notesLoaded=true;try{const s=timelineStorageGet(_NOTES_KEY);if(s)_annotations=JSON.parse(s)}catch(e){console.warn('Could not read saved annotations')}try{_annotationAuthor=timelineStorageGet('azureMapper_note_author')||''}catch(e){}}
 const _NOTE_CATEGORIES=['owner','status','incident','todo','info','warning'];
 function _noteCategory(category){return _NOTE_CATEGORIES.includes(category)?category:'info'}
 function _saveAnnotations(){timelineStorageSet(_NOTES_KEY,JSON.stringify(_annotations))}

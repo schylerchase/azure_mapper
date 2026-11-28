@@ -57,6 +57,7 @@ function _diffKeyToSelector(type,key){
 }
 
 function enterDiffMode(baselineData){
+  if(baselineData?._format==='azuremap')_assessmentStore.restore(baselineData,false);
   var runtimeData=diffRuntimeData();
   if(!runtimeData){diffNotify('Render a map first before comparing');return}
   var ctx=diffNormalizeSnapshot(runtimeData);

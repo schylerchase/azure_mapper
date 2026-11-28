@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -218,6 +219,20 @@ describe('Compliance engine structure (R1.8 structural check)', () => {
     assert.ok(lineCount(primitives) <= 220, 'compliance-rule-primitives.js should stay reviewable');
     assert.equal(primitives.includes('window.'), false, 'primitive owner should not use browser globals');
     assert.equal(primitives.includes('globalThis'), false, 'primitive owner should not use global fallback access');
+  });
+});
+
+describe('Compliance resource grouping', () => {
+  it('keeps same-named resources in different subscriptions separate', () => {
+    const source = readFileSync(join(MODULES_DIR, 'report-render-functions.js'), 'utf8');
+    const context = vm.createContext({MUTE_KEY:"test", _SEV_ORDER:{HIGH:2,LOW:4}});
+    vm.runInContext(source, context);
+    const findings = ['production', 'development'].map(subscription => ({
+      resource: 'ledger', resourceId: '/subscriptions/' + subscription + '/resourceGroups/ledger',
+      _subscriptionId: subscription, control: 'example', severity: 'HIGH'
+    }));
+    const groups = Array.from(context._groupByResource(findings), group => group.resourceId);
+    assert.deepEqual(groups.sort(), findings.map(f => f.resourceId).sort());
   });
 });
 

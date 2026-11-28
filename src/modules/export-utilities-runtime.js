@@ -26,7 +26,7 @@ document.getElementById('layoutMode').addEventListener('change',function(){
   document.getElementById('flowBtn').style.display=this.value==='executive'?'none':'';
   savePrefs({layoutMode:this.value});
   const svg=d3.select('#mapSvg');
-  if(svg.node()&&svg.style('display')!=='none'){
+  if(!document.getElementById('assessmentView').hidden || (svg.node()&&svg.style('display')!=='none')){
     renderMap();
   }
 });

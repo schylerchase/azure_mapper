@@ -200,6 +200,20 @@ function _renderMapInner(){
   if(_accounts.size===1){var _primaryAcct=[..._accounts][0];[vpcs,subnets,igws,nats,sgs,instances,albs,rdsInstances,ecsServices,lambdaFns,peerings].forEach(function(arr){arr.forEach(function(r){if(r&&r._subscriptionId==='default')r._subscriptionId=_primaryAcct})})}
   const _multiTenant=_accounts.size>1;
 
+  const assessmentMode=document.getElementById('layoutMode').value==='subscription';
+  setAssessmentVisible(assessmentMode,vpcs.length>0 || subnets.length>0);
+  if(assessmentMode){
+    topologyPublishRuntimeContext((_multiViewMode?_mergedCtx:_buildRlCtxFromTextareas()) || {});
+    svg.style('display','none');
+    for(const id of ['statsBar','legend'])document.getElementById(id).style.display='none';
+    for(const id of ['exportBar','bottomToolbar'])document.getElementById(id).style.display='flex';
+    _assessmentInvestigation.render();
+    for(const error of _assessmentErrors){
+      const warning=document.createElement('p');warning.textContent=error;warning.setAttribute('role','alert');
+      document.getElementById('assessmentView').prepend(warning);
+    }
+    return;
+  }
   if(!vpcs.length&&!subnets.length){
     if(_designMode){
       // Show design-aware empty state

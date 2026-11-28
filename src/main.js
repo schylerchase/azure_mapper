@@ -21,6 +21,14 @@ import { runComplianceChecks, invalidateComplianceCache } from './modules/compli
 import { evaluateNsgRules, evaluateNsgPath, evaluateRoute, protocolMatch, portMatch, addressMatch, classifySubnet, hasExplicitOutbound } from './modules/network-rules.js';
 
 // Shared state (cross-cutting globals used by 5+ regions)
+import { createEvidenceStore } from './modules/assessment/project.js';
+import { createAssessmentDemo, topologyDemoEvidence } from './modules/assessment/demo.js';
+import { createInvestigation } from './modules/assessment/investigation.js';
+import { observations, latestEvaluations } from './modules/assessment/evidence.js';
+import bashExporter from '../export-azure-data.sh';
+import powershellExporter from '../export-azure-data.ps1';
+const AzureAssessment = {createEvidenceStore, createInvestigation, createAssessmentDemo, topologyDemoEvidence, observations, latestEvaluations};
+
 import * as State from './modules/state.js';
 
 // Safe DOM builders (used by extracted modules, available to inline code during transition)
@@ -77,6 +85,8 @@ import { _normalizeAzureResources, _normTags, matchFile, fileMap, _friendlyFolde
 // in index.html (after DOM is ready).
 
 const appModules = {
+  AzureAssessment,
+  offlineExportScripts: {'export-azure-data.sh':bashExporter, 'export-azure-data.ps1':powershellExporter},
   // Constants (clean + underscore-prefixed aliases for inline code)
   SEV_ORDER, FW_LABELS, EOL_RUNTIMES, EFFORT_LABELS, EFFORT_TIME,
   PRIORITY_META, TIER_META, PRIORITY_ORDER, PRIORITY_KEYS,

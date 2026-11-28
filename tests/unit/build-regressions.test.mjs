@@ -11,7 +11,9 @@ function buildFixture() {
   fs.mkdirSync(path.join(root, 'src/modules'), { recursive: true });
   fs.mkdirSync(path.join(root, 'libs'));
   fs.symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'), 'junction');
-  fs.copyFileSync('build.js', path.join(root, 'build.js'));
+  for (const file of ['build.js', 'collect-assessment.py', 'export-azure-data.sh', 'export-azure-data.ps1']) {
+    fs.copyFileSync(file, path.join(root, file));
+  }
   fs.copyFileSync('src/modules/app-compatibility-publisher.js', path.join(root, 'src/modules/app-compatibility-publisher.js'));
   fs.writeFileSync(path.join(root, 'src/main.js'), "import {installLazyBundleLoaders} from './modules/app-compatibility-publisher.js'; installLazyBundleLoaders();");
   fs.writeFileSync(path.join(root, 'src/app-core.js'), 'var coreVersion = 1;');

@@ -25,6 +25,7 @@
 // @app-core-region: src/modules/subnet-resource-tree.js
 // @app-core-region: src/modules/detail-panel.js
 // @app-core-region: src/modules/resource-list-panel.js
+// @app-core-region: src/modules/assessment-runtime.js
 // @app-core-region: src/modules/topology-renderer.js
 // @app-core-region: src/modules/topology-grid-geometry.js
 // @app-core-region: src/modules/topology-grid-region-bands.js

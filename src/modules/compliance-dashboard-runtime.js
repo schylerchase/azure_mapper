@@ -74,9 +74,10 @@ function _renderCompDash(bodyOnly){
     th+='<button class="comp-view-btn'+(_compDashState.view==='table'?' active':'')+'" data-view="table" style="font-size:9px;padding:3px 8px;border:1px solid var(--border);border-radius:3px;cursor:pointer;font-family:Segoe UI,system-ui,sans-serif;background:'+(_compDashState.view==='table'?'var(--accent-cyan)':'none')+';color:'+(_compDashState.view==='table'?'#000':'var(--text-muted)')+'">Table</button>';
     th+='</div>';
     th+='<span id="compMutedCount" style="font-size:9px;color:var(--text-muted);margin-left:8px"></span>';
-    th+='<button id="compToggleSummary" style="margin-left:auto;background:rgba(34,211,238,.1);border:1px solid var(--accent-cyan);color:var(--accent-cyan);padding:4px 10px;border-radius:4px;font-size:9px;font-family:Segoe UI,system-ui,sans-serif;cursor:pointer">'+(_compDashState.execSummary?'Hide Summary':'Executive Summary')+'</button>';
-    th+='<button id="compExportBtn" style="background:rgba(34,211,238,.1);border:1px solid var(--accent-cyan);color:var(--accent-cyan);padding:4px 10px;border-radius:4px;font-size:9px;font-family:Segoe UI,system-ui,sans-serif;cursor:pointer">Export</button>';
+    th+='<button id="compToggleSummary" class="udash-action" style="margin-left:auto">'+(_compDashState.execSummary?'Hide Summary':'Executive Summary')+'</button>';
+    th+='<button id="compExportBtn" class="udash-action">Export</button>';
     tb.innerHTML=th;
+    _appendAssessmentActions(tb);
     // Attach toolbar event listeners
     document.getElementById('compSearch').addEventListener('input',function(){_compDashState.search=this.value;_compDashState._cachedView=null;_renderCompDash()});
     document.getElementById('compFwFilter').addEventListener('change',function(){_compDashState.fwFilter=this.value;_compDashState._cachedView=null;_renderCompDash()});
@@ -179,10 +180,11 @@ function _buildCompRow(f,i){
   h+='<td style="color:var(--accent-cyan);font-size:11px">'+esc(f.control)+(f.ckv?' <span style="color:var(--text-muted);font-size:9px">('+esc(f.ckv)+')</span>':'')+(ref?' <a href="'+esc(ref.url)+'" target="_blank" style="color:var(--accent-blue);font-size:9px;text-decoration:none" title="'+esc(ref.ref)+'">[docs]</a>':'')+'</td>';
   h+='<td style="font-size:11px">'+(f.resource&&f.resource!=='Multiple'?'<a class="comp-res-link" data-rid="'+esc(f.resource)+'" style="color:var(--accent-cyan);cursor:pointer;text-decoration:none;border-bottom:1px dashed var(--accent-cyan)" title="Jump to resource">'+esc(f.resourceName||f.resource)+'</a>':'<span style="color:var(--text-muted)">'+esc(f.resourceName||f.resource)+'</span>')+'</td>';
   h+='<td><span style="color:var(--text-secondary)">'+esc(f.message)+'</span>'+(f.remediation?'<div class="comp-remediation"><strong style="color:var(--accent-cyan);font-weight:600">Remediation:</strong> '+esc(f.remediation)+'</div>':'')+'</td>';
-  h+='<td><button class="comp-jump-btn" data-rid="'+esc(f.resource)+'" title="Zoom to resource on map">Jump</button><button class="comp-mute-btn '+(muted?'muted':'')+'" data-fi="'+i+'">'+(muted?'Unmute':'Mute')+'</button></td></tr>';
+  h+='<td><button class="comp-investigate" data-fi="'+i+'">Investigate</button><button class="comp-jump-btn" data-rid="'+esc(f.resource)+'" title="Zoom to resource on map">Jump</button><button class="comp-mute-btn '+(muted?'muted':'')+'" data-fi="'+i+'">'+(muted?'Unmute':'Mute')+'</button></td></tr>';
   return h;
 }
 function _attachCompRowListeners(container,filtered){
+  container.querySelectorAll('.comp-investigate').forEach(btn=>btn.onclick=()=>_openAssessment(filtered[Number(btn.dataset.fi)]));
   container.querySelectorAll('.comp-mute-btn').forEach(function(btn){btn.addEventListener('click',function(e){e.stopPropagation();_toggleMute(filtered[parseInt(this.dataset.fi)]);_compDashState._cachedView=null;_renderCompDash(true)})});
   container.querySelectorAll('.comp-jump-btn').forEach(function(btn){btn.addEventListener('click',function(e){
     e.stopPropagation();compDashboardOpenResourceDetail(this.dataset.rid);

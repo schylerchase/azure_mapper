@@ -96,6 +96,7 @@ export function runCISAzureChecks(data) {
       f.push(_finding({
         id: 'CIS-34', framework: 'CIS_AZURE', severity: 'HIGH',
         title: 'Storage account allows public blob access',
+        observation: {field:'allowBlobPublicAccess', value:pubAccess},
         message: `Storage account "${_rn(sa)}" allows anonymous public read access to blobs`,
         resource: _rn(sa), resourceId: sa.id || '', resourceType: 'Microsoft.Storage/storageAccounts',
         remediation: 'Set allowBlobPublicAccess to false on the storage account',
@@ -111,6 +112,7 @@ export function runCISAzureChecks(data) {
       f.push(_finding({
         id: 'CIS-44', framework: 'CIS_AZURE', severity: 'HIGH',
         title: 'Storage account minimum TLS < 1.2',
+        observation: {field:'minimumTlsVersion', value:minTls},
         message: `Storage account "${_rn(sa)}" uses ${minTls}: TLS 1.2 is the minimum secure version`,
         resource: _rn(sa), resourceId: sa.id || '', resourceType: 'Microsoft.Storage/storageAccounts',
         remediation: 'Set minimumTlsVersion to TLS1_2 on the storage account',

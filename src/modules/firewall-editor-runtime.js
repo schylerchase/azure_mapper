@@ -175,7 +175,8 @@ function _fwShowSgEditForm(sgId, ruleIdx, direction, container){
   var rules=direction==='ingress'?(sg.IpPermissions||[]):(sg.IpPermissionsEgress||[]);
   var existing=(ruleIdx!==null&&ruleIdx!==undefined)?rules[parseInt(ruleIdx,10)]:null;
   if(existing&&(_fwAzureRule(existing)||{}).priority>4096){firewallNotify('Azure default NSG rules cannot be edited');return}
-  var proto=existing?String(existing.IpProtocol).toLowerCase().replace('*','-1'):'tcp';
+  var protocol=existing?String(existing.IpProtocol).toLowerCase():'tcp';
+  var proto=protocol==='*'?'-1':protocol;
   var portFrom=existing&&existing.FromPort!==undefined&&existing.FromPort!==-1?existing.FromPort:'';
   var portTo=existing&&existing.ToPort!==undefined&&existing.ToPort!==-1?existing.ToPort:'';
   var source='0.0.0.0/0';

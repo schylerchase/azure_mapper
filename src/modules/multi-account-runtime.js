@@ -70,6 +70,7 @@ function _detectRegionFromCtx(ctx){
 }
 
 function addAccountContext(projectData, label){
+  _assessmentStore.restore(projectData,false);
   // Parse an .azuremap project or raw textarea object into a context
   const textareas=projectData.textareas||projectData.json_data||{};
   const acctLabel=label||projectData.accountLabel||'Account '+((_loadedContexts.length)+1);
@@ -77,14 +78,14 @@ function addAccountContext(projectData, label){
   // PERF: Build rlCtx directly from data: no DOM round-trip
   const ctx=_buildRlCtxFromData(textareas, projectData.accountLabel||acctLabel);
 
-  if(!ctx||!ctx.vpcs||!ctx.vpcs.length){
-    multiAccountNotify('No VPC data found in loaded file');
+  if(!ctx||!Object.keys(textareas).length){
+    multiAccountNotify('No inventory found in loaded file');
     return;
   }
 
   const region=_detectRegionFromCtx(ctx);
   const accts=ctx._accounts||new Set();
-  const accountId=accts.size?[...accts][0]:(acctLabel);
+  const accountId=projectData.id || (accts.size?[...accts][0]:acctLabel);
   const colorIdx=_loadedContexts.length%_accountColors.length;
   const color=_accountColors[colorIdx];
   // Sync color to _accountColorMap so VPC stripes match panel cards
@@ -92,12 +93,12 @@ function addAccountContext(projectData, label){
 
   _loadedContexts.push({
     accountId:accountId,
-    accountLabel:acctLabel,
+    accountLabel:acctLabel,tenantId:projectData.tenantId||'',cloud:projectData.cloud||'',
     region:region,
     textareas:textareas,
     rlCtx:ctx,
     color:color,
-    visible:true,
+    visible:projectData.visible!==false,
     _isRegion:!!(projectData._isRegion)
   });
 
@@ -611,8 +612,9 @@ function _renderMergeBannerChips(){
   const box=document.getElementById('mergeAcctChips');if(!box)return;
   box.textContent='';
   _loadedContexts.forEach((ctx,i)=>{
-    const chip=document.createElement('span');
+    const chip=document.createElement('button');chip.type='button';
     chip.className='merge-acct-chip'+(ctx.visible?'':' hidden-chip');
+    chip.setAttribute('aria-pressed',String(ctx.visible));
     chip.title=(ctx.visible?'Click to hide':'Click to show')+': '+ctx.accountLabel;
     const dot=document.createElement('span');dot.className='mac-dot';dot.style.background=ctx.color||'var(--text-muted)';
     const lbl=document.createElement('span');lbl.style.color=ctx.visible?'var(--text-primary)':'var(--text-muted)';
@@ -711,7 +713,7 @@ document.getElementById('addAccountInput').addEventListener('change',function(){
       // v2.0 multi-account file
       if(data._version==='2.0'&&data.accounts&&data.accounts.length){
         data.accounts.forEach(acct=>{
-          addAccountContext({textareas:acct.textareas,accountLabel:acct.label||acct.id},acct.label||acct.id);
+          addAccountContext({...acct,accountLabel:acct.label||acct.id},acct.label||acct.id);
         });
       }else{
         // v1.0 single account
@@ -737,6 +739,7 @@ document.getElementById('mergeBannerCollapse').addEventListener('click',function
   }else{
     banner.classList.add('collapsed');chips.style.display='none';exitBtn.style.display='none';label.textContent='MERGE';this.textContent='▼';this.title='Expand banner';
   }
+  this.setAttribute('aria-expanded',String(!banner.classList.contains('collapsed')));
 });
 document.getElementById('captureCurrentBtn').addEventListener('click',function(){
   const ctx=_captureCurrentAsContext();

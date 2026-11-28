@@ -101,20 +101,17 @@ describe('Desktop project file contracts', () => {
   });
 
   it('ignores malformed scanner metadata while validating resource JSON', async () => {
-    const fixture = desktopFixture();
-    // Evaluate the actual main-process reader with an in-memory folder boundary.
-    const fragment = source('main.js').slice(source('main.js').indexOf('function readJsonFolder('), source('main.js').indexOf('function createWindow('));
-    const context = { path, MAX_IPC_TEXT_BYTES: 1000,
-      fs: { readdirSync: () => ['_export-log.json', 'vnets.json'],
-        statSync: () => ({ isFile: () => true, size: 2 }),
-        readFileSync: file => path.basename(file) === '_export-log.json' ? '{"bytes":,}' : '[]' }
-    };
-    vm.createContext(context);
-    vm.runInContext(fragment, context);
-    assert.equal(JSON.stringify(context.readJsonFolder('fixture')), '{"vnets":"[]"}');
-    context.fs.readFileSync = () => '{invalid';
-    assert.throws(() => context.readJsonFolder('fixture'), /JSON|property|Unexpected/);
-    assert.equal(fixture.writes.length, 0);
+    const { readJsonFolder } = require('../../src/modules/assessment/folder.cjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mapper-folder-contract-'));
+    try {
+      fs.writeFileSync(path.join(root, '_export-log.json'), '{"bytes":,}');
+      fs.writeFileSync(path.join(root, 'vnets.json'), '[]');
+      assert.deepEqual({...readJsonFolder(root)}, {vnets:'[]'});
+      fs.writeFileSync(path.join(root, 'vnets.json'), '{invalid');
+      assert.throws(() => readJsonFolder(root), /vnets.json.*invalid JSON/);
+    } finally {
+      fs.rmSync(root, {recursive:true, force:true});
+    }
   });
 });
 
@@ -128,7 +125,7 @@ describe('Packaged scan paths', () => {
       fs.mkdirSync(paths.cwd);
       const result = spawnSync(process.execPath, ['-e', 'process.stdout.write(process.cwd())'], { cwd: paths.cwd, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr || String(result.error));
-      assert.equal(result.stdout, paths.cwd);
+      assert.equal(fs.realpathSync(result.stdout), fs.realpathSync(paths.cwd));
     } finally {
       assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(root).startsWith('mapper-scan-path-regression-'));
       fs.rmSync(root, { recursive: true, force: true });

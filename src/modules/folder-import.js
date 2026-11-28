@@ -19,6 +19,9 @@ function _isValidData(content){
 // _friendlyFolderLabel — extracted to src/modules/normalization.js
 function importFolder(result){
   if(!result)return;
+  const previousEvidence=_assessmentStore.all().length;
+  _assessmentStore.extractFolder(result);
+  if(_assessmentStore.all().length>previousEvidence)_openAssessment();
   // Extract folder name before restructuring
   var _folderLabel=_friendlyFolderLabel(result._folderName||'');
   // Legacy format: plain object without _structure (old Electron handler)
@@ -124,7 +127,9 @@ function importFolder(result){
     });
     const status=document.getElementById('uploadStatus');
     status.style.display='block';
+    const evidenceAdded=_assessmentStore.all().length-previousEvidence;
     let msg=matched+' of '+entries.length+' files loaded';
+    if(evidenceAdded)msg+=' · '+evidenceAdded+' assessment imports';
     if(skipped.length)msg+=' | Skipped: '+skipped.join(', ');
     status.textContent=msg;
     status.style.color=skipped.length?'var(--accent-orange)':'var(--accent-green)';
@@ -135,7 +140,7 @@ function importFolder(result){
       if(!autoLabel){
         // Try to extract subscription ID from VNet data
         var vnetVal=textareas['in_vnets']||'';
-        var subMatch=vnetVal.match(/\/subscriptions\/([0-9a-f-]{36})/);
+        var subMatch=(typeof vnetVal==='string'?vnetVal:JSON.stringify(vnetVal)).match(/\/subscriptions\/([0-9a-f-]{36})/);
         if(subMatch)autoLabel=subMatch[1].substring(0,13)+'...';
       }
       if(autoLabel){

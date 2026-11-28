@@ -32,10 +32,14 @@ function cliFixture() {
   const wrapper = path.join(root, 'wrapper.sh');
   fs.writeFileSync(wrapper, `az(){ ${quote(process.execPath.replaceAll('\\', '/'))} ${quote(stub.replaceAll('\\', '/'))} "$@"; }\nexport -f az\nbash "$@"\n`);
   fs.writeFileSync(path.join(root, 'az.cmd'), `@echo off\r\n"${process.execPath}" "${stub}" %*\r\n`);
+  if (process.platform !== 'win32') {
+    const shim = '#!/bin/sh\nexec ' + quote(process.execPath) + ' ' + quote(stub) + ' "$@"\n';
+    fs.writeFileSync(path.join(root, 'az'), shim, { mode: 0o755 });
+  }
   const env = { ...process.env };
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';
   env[pathKey] = root + path.delimiter + env[pathKey];
-  return { root, runShell: args => spawnSync(bash, [wrapper, path.join(root, 'export-azure-data.sh').replaceAll('\\', '/'), ...args], { cwd: root, encoding: 'utf8' }),
+  return { root, runShell: args => spawnSync(bash, [wrapper, path.join(root, 'export-azure-data.sh').replaceAll('\\', '/'), ...args], { cwd: root, env, encoding: 'utf8' }),
     runPowerShell: args => spawnSync(pwsh, ['-NoProfile', '-File', path.join(root, 'export-azure-data.ps1'), '-MaxParallel', '2', ...args], { cwd: root, env, encoding: 'utf8' }),
     read: (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8').replace(/^\uFEFF/, '')),
     cleanup() { assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(root).startsWith('mapper-export-script-regression-')); fs.rmSync(root, { recursive: true, force: true }); } };

@@ -162,6 +162,7 @@ export function _finding(opts) {
     resource: opts.resource || '',
     resourceId: opts.resourceId || '',
     resourceType: opts.resourceType || '',
+    ...(opts.observation ? {observation:opts.observation} : {}),
     remediation: opts.remediation || '',
     checkovId: CKV_MAP[opts.id] || opts.checkovId || '',
     control: opts.id || '',

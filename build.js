@@ -11,8 +11,26 @@ const isProd = process.argv.includes('--production') || process.env.NODE_ENV ===
 const isDev = !isProd;
 const watch = process.argv.includes('--watch');
 
+function syncAssessmentCollectors() {
+  const source = fs.readFileSync('collect-assessment.py', 'utf8').trimEnd();
+  for (const [file, open, close] of [
+    ['export-azure-data.sh', "<<'AZURE_ASSESSMENT_PY'", 'AZURE_ASSESSMENT_PY'],
+    ['export-azure-data.ps1', "$assessmentSource = @'", "'@"],
+  ]) {
+    const script = fs.readFileSync(file, 'utf8');
+    const start = script.indexOf(open + '\n');
+    const end = script.indexOf('\n' + close + '\n', start);
+    if (start < 0 || end < 0) throw new Error('Missing embedded assessment section in ' + file);
+    const output = script.slice(0, start + open.length + 1) + source + script.slice(end);
+    if (output !== script) fs.writeFileSync(file, output);
+  }
+}
+syncAssessmentCollectors();
+if (watch) fs.watch('collect-assessment.py', syncAssessmentCollectors);
+
 const buildConfig = {
   entryPoints: ['src/main.js'],
+  loader: { '.sh': 'text', '.ps1': 'text' },
   bundle: true,
   outfile: 'dist/app.bundle.js',
   format: 'iife',

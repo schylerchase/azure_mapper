@@ -925,10 +925,10 @@ function _classifyTier(f){
 const _PRIORITY_ORDER={crit:1,high:2,med:3,low:4};
 const _PRIORITY_KEYS=['crit','high','med','low'];
 function _groupByResource(findings){
-  const map={};
+  const map=Object.create(null);
   findings.forEach(f=>{
-    const k=f.resource;
-    if(!map[k])map[k]={resource:f.resource,resourceName:f.resourceName||f.resource,findings:[],worstSev:'LOW',worstTier:'low',_subscriptionId:f._subscriptionId};
+    const k=JSON.stringify([f._tenantId||'',f._subscriptionId||f._accountId||'',(f.resourceId||f.resource||'').toLowerCase()]);
+    if(!map[k])map[k]={resource:f.resource,resourceId:f.resourceId,resourceName:f.resourceName||f.resource,findings:[],worstSev:'LOW',worstTier:'low',_subscriptionId:f._subscriptionId};
     const tier=_classifyTier(f);
     map[k].findings.push(Object.assign({},f,{effort:_getEffort(f),tier:tier}));
     if((_SEV_ORDER[f.severity]||9)<(_SEV_ORDER[map[k].worstSev]||9))map[k].worstSev=f.severity;
@@ -1009,7 +1009,7 @@ function _buildComplianceView(opts){
 // Muted findings stored in localStorage
 const _MUTE_KEY=MUTE_KEY;
 let _mutedFindings=new Set();
-try{const raw=localStorage.getItem(_MUTE_KEY);if(raw)_mutedFindings=new Set(JSON.parse(raw))}catch(e){}
+try{const raw=localStorage.getItem(_MUTE_KEY);if(raw)_mutedFindings=new Set(JSON.parse(raw))}catch(e){console.warn('Could not read saved muted findings')}
 function _saveMuted(){try{localStorage.setItem(_MUTE_KEY,JSON.stringify([..._mutedFindings]))}catch(e){}}
 function _muteKey(f){return f.control+'::'+f.resource}
 function _isMuted(f){return _mutedFindings.has(_muteKey(f))}

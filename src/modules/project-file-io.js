@@ -41,12 +41,16 @@ function projectFileDesignLocation(){
   return typeof _designRegion!=='undefined'?_designRegion:'eastus';
 }
 
+function _portableAccounts(){
+  return _loadedContexts.map(c=>({id:c.accountId,label:c.accountLabel,region:c.region,tenantId:c.tenantId,
+    cloud:c.cloud,visible:c.visible!==false,textareas:_projectFileTextareaMap(c.textareas)}));
+}
 function saveProject(filePath){
   const project={_format:'azuremap',_version:_loadedContexts.length>1?'2.0':'1.0',created:new Date().toISOString(),
     accountLabel:(document.getElementById('accountLabel')||{}).value||'',
     layout:(document.getElementById('layoutMode')||{}).value||'grid',
     hubVpcName:(document.getElementById('hubVpcName')||{}).value||'',
-    textareas:{},preferences:loadPrefs(),
+    textareas:{},assessmentEvidence:_assessmentStore.all(),preferences:loadPrefs(),
     designChanges:_designMode?_designChanges.filter(c=>!c._invalid).map(c=>({id:c.id,action:c.action,target:c.target,params:c.params,timestamp:c.timestamp})):[],
     designMode:_designMode,designLocation:projectFileDesignLocation(),
     annotations:_annotations,
@@ -55,7 +59,7 @@ function saveProject(filePath){
   project.textareas=_projectFileTextareaMap(inputs);
   // v2.0: include loaded account contexts
   if(_loadedContexts.length>1){
-    project.accounts=_loadedContexts.map(c=>({id:c.accountId,label:c.accountLabel,region:c.region,textareas:_projectFileTextareaMap(c.textareas)}));
+    project.accounts=_portableAccounts();
     project.multiViewMode=_multiViewMode;
   }
   const name=(project.accountLabel||'azure-project').replace(/[^a-zA-Z0-9_-]/g,'_');
@@ -69,6 +73,7 @@ function saveProject(filePath){
 function _loadProjectData(project){
   if(!project.textareas&&!project._format){AppNotifications.show('Invalid project file');return false}
   if(typeof _discardHistoryView==='function')_discardHistoryView();
+  _assessmentErrors.clear();_assessmentInvestigation.reset();_assessmentStore.restore(project);
   // End the previous sessions before writing the incoming project's inputs.
   if(_designMode||_designBaseline||_designDebounce)exitDesignMode({restore:false,render:false});
   if(_multiViewMode)exitMultiView({render:false});
@@ -95,7 +100,7 @@ function _loadProjectData(project){
   _budrOverrides=project.budrOverrides||{};
   if(project._version==='2.0'&&project.accounts&&project.accounts.length){
     project.accounts.forEach(acct=>{
-      addAccountContext({textareas:acct.textareas,accountLabel:acct.label||acct.id},acct.label||acct.id);
+      addAccountContext({...acct,accountLabel:acct.label||acct.id},acct.label||acct.id);
     });
     if(project.multiViewMode&&_loadedContexts.length>1){
       enterMultiView();

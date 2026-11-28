@@ -9,7 +9,7 @@ const BASE = 'http://localhost:8377/index.html';
 async function loadDemo(page) {
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.locator('#landingDash').waitFor({ state: 'visible', timeout: 10000 });
-  await page.locator('#loadDemo').click();
+  await page.getByRole('button', { name: 'Explore Demo', exact: true }).click();
   await page.locator('#landingDash').waitFor({ state: 'hidden', timeout: 15000 });
   await page.locator('.vpc-group').first().waitFor({ state: 'attached', timeout: 15000 });
   return page;

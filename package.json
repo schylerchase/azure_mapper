@@ -37,6 +37,8 @@
       "preload.js",
       "export-azure-data.sh",
       "export-azure-data.ps1",
+      "collect-assessment.py",
+      "src/modules/assessment/*.cjs",
       "routing.js",
       "libs/**",
       "dist/app.bundle.js",

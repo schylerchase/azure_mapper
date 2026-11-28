@@ -129,7 +129,9 @@ A Bash export script is included for extracting data from your Azure subscriptio
 ./export-azure-data.sh -s my-subscription -l eastus
 ```
 
-The script runs 30+ `az` CLI commands and outputs JSON files ready for import.
+Both repository exporters use the signed-in Azure CLI and Python 3 to write `assessment-evidence.json` beside the inventory. Each selected subscription gets its own Azure Policy, Defender for Cloud, and storage reads. A partial or denied read keeps its own coverage status.
+
+In **Layout → Subscriptions**, select a failed control, then select a suggested peer or **Choose peer on map**. Open **Coverage** for collection outcomes. Import an existing SCuBA results JSON to inspect it under **Tenant review**. Saving the project carries the report metadata and control results for offline use. The original SCuBA report retains its raw tenant configuration.
 
 ---
 

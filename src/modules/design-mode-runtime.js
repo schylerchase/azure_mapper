@@ -128,7 +128,7 @@ function enterDesignMode(){
   if(document.getElementById('designPalette'))document.getElementById('designPalette').classList.add('open');
   const sb=document.querySelector('.sidebar');
   _sidebarWasCollapsed=sb.classList.contains('collapsed');
-  if(!_sidebarWasCollapsed){sb.classList.add('collapsed');document.getElementById('sidebarToggle').innerHTML='&#x25B6;'}
+  if(!_sidebarWasCollapsed){sb.classList.add('collapsed');syncSidebarToggle()}
 }
 function exitDesignMode(options){
   _designMode=false;
@@ -142,7 +142,7 @@ function exitDesignMode(options){
   const dp=document.getElementById('detailPanel');dp.style.top='';dp.style.height='';
   document.getElementById('changeLog').style.display='none';
   if(document.getElementById('designPalette'))document.getElementById('designPalette').classList.remove('open');
-  if(!_sidebarWasCollapsed){document.querySelector('.sidebar').classList.remove('collapsed');document.getElementById('sidebarToggle').innerHTML='&#x25C0;'}
+  if(!_sidebarWasCollapsed){document.querySelector('.sidebar').classList.remove('collapsed');syncSidebarToggle()}
   if(_designDebounce)clearTimeout(_designDebounce);
   _designDebounce=null;
   if(options?.render!==false)renderMap();

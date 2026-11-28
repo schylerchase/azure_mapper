@@ -31,25 +31,7 @@ function byteLength(data) {
     return null;
 }
 
-function readJsonFolder(folder) {
-    const files = fs.readdirSync(folder);
-    let totalBytes = 0;
-    const data = {};
-    for (const file of files) {
-        if (!file.endsWith('.json') || file === '_export-log.json') continue;
-        const fullPath = path.join(folder, file);
-        const stat = fs.statSync(fullPath);
-        if (!stat.isFile()) continue;
-        totalBytes += stat.size;
-        if (totalBytes > MAX_IPC_TEXT_BYTES) {
-            throw new Error('Import folder exceeds 50 MB JSON limit');
-        }
-        const content = fs.readFileSync(fullPath, 'utf8');
-        JSON.parse(content);
-        data[file.replace(/\.json$/, '')] = content;
-    }
-    return data;
-}
+const {readJsonFolder} = require('./src/modules/assessment/folder.cjs');
 
 function createWindow() {
     mainWindow = new BrowserWindow({

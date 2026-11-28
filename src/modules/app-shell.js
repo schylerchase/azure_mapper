@@ -31,14 +31,42 @@ document.getElementById('gTxtDown').addEventListener('click',()=>{gTxtScale=Math
 
 // Sidebar collapse toggle
 const _isMobile=()=>document.documentElement.clientWidth<=768;
+function syncSidebarToggle(){
+  const sidebar=document.getElementById('sidebar');
+  const button=document.getElementById('sidebarToggle');
+  const collapsed=sidebar.classList.contains('collapsed');
+  const backdrop=document.getElementById('mobileBackdrop');
+  if(backdrop) backdrop.style.display=!collapsed && _isMobile()?'block':'none';
+  const inHeader=!document.getElementById('assessmentView').hidden && (collapsed || !_isMobile());
+  const tools=document.querySelector('.map-workbench-tools');
+  if(button.parentElement!==(inHeader?tools:sidebar.parentElement)){
+    const focused=document.activeElement===button;
+    if(inHeader) tools.prepend(button);
+    else sidebar.after(button);
+    if(focused) button.focus({preventScroll:true});
+  }
+  button.textContent=inHeader?'Sidebar':(collapsed?'▶':'◀');
+  button.title=collapsed?'Open sidebar':'Close sidebar';
+  button.setAttribute('aria-label',inHeader?'Sidebar':button.title);
+  button.setAttribute('aria-expanded',String(!collapsed));
+}
+function setAssessmentVisible(visible,hasTopology=false){
+  const mapButton=document.getElementById('mapAssessmentsBtn');
+  const backButton=document.getElementById('assessmentBackToMap');
+  const focused=document.activeElement;
+  document.getElementById('assessmentView').hidden=!visible;
+  mapButton.hidden=visible || !hasTopology;
+  syncSidebarToggle();
+  if(visible && focused===mapButton) backButton.focus({preventScroll:true});
+  if(!visible && focused===backButton){
+    (hasTopology?mapButton:document.getElementById('sidebarToggle')).focus();
+  }
+}
+document.defaultView.matchMedia('(max-width:768px)').addEventListener('change',syncSidebarToggle);
 document.getElementById('sidebarToggle').addEventListener('click',()=>{
   const sb=document.querySelector('.sidebar');
-  const btn=document.getElementById('sidebarToggle');
   sb.classList.toggle('collapsed');
-  btn.innerHTML=sb.classList.contains('collapsed')?'&#x25B6;':'&#x25C0;';
-  // Show/hide mobile backdrop
-  const bd=document.getElementById('mobileBackdrop');
-  if(bd){bd.style.display=(!sb.classList.contains('collapsed')&&_isMobile())?'block':'none'}
+  syncSidebarToggle();
   if(!_isMobile()) savePrefs({sidebarCollapsed:sb.classList.contains('collapsed')});
 });
 // Mobile backdrop: tap to close sidebar
@@ -50,15 +78,14 @@ document.getElementById('sidebarToggle').addEventListener('click',()=>{
   bd.addEventListener('click',()=>{
     const sb=document.querySelector('.sidebar');
     sb.classList.add('collapsed');
-    document.getElementById('sidebarToggle').innerHTML='&#x25B6;';
-    bd.style.display='none';
+    syncSidebarToggle();
   });
 })();
 // Restore sidebar state (collapse on mobile by default)
 if(_prefs.sidebarCollapsed||_isMobile()){
   document.querySelector('.sidebar').classList.add('collapsed');
-  document.getElementById('sidebarToggle').innerHTML='&#x25B6;';
 }
+syncSidebarToggle();
 // Apply saved text scale on load
 if(_prefs.gTxtScale) applyGlobalTxtScale();
 // Cloud environment selector

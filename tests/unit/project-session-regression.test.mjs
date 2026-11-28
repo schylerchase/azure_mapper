@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import assessmentFixture from '../fixtures/assessment.cjs';
+import { createEvidenceStore } from '../../src/modules/assessment/project.js';
 import { ext, safeParse } from '../../src/modules/utils.js';
 
 function projectFixture() {
@@ -25,6 +27,11 @@ function projectFixture() {
     AppNotifications: { show() {} },
     setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id; },
     clearTimeout: id => timers.delete(id),
+    AzureAssessment: {createEvidenceStore},
+    _assessmentStore: createEvidenceStore(()=>{}, message=>assert.fail(message)),
+    _assessmentErrors: new Set(), _assessmentInvestigation: {reset() {}},
+    sessionStorage: {removeItem() {}}, _SAVE_KEY: 'azureMapper_session', _dirtyInputs: new Set(),
+    setAssessmentVisible() {}, syncSidebarToggle() {},
     _getMain: () => element('main'),
     _prebuiltCtx: null, _annotations: {}, _budrOverrides: {}, _isElectron: false,
     _importedReportData: null, _iamData: null, _iamReviewData: [], _appRegistry: [], _parseCache: {},
@@ -150,7 +157,11 @@ it('T06 native scan completion replaces the prior merged/design session before r
   fixture.context.enterDesignMode();
   fixture.run(`_multiViewMode=true;_loadedContexts=[{accountId:'old-a'},{accountId:'old-b'}];_mergedCtx={vpcs:[{name:'old-a'},{name:'old-b'}]};_singleCtxBackup=_mergedCtx;_prebuiltCtx=_mergedCtx;`);
   vm.runInContext(fs.readFileSync('src/modules/electron-azure-actions.js', 'utf8'), fixture.context);
-  listeners.onScanComplete({ code: 0, outDir: 'scan-new', files: { vnets: '[{"name":"new-c"}]' } });
+  const previous=assessmentFixture.capture(0), incoming=assessmentFixture.capture(1);
+  fixture.context._assessmentStore.ingest('', previous);
+  listeners.onScanComplete({ code: 0, outDir: 'scan-new', files: {
+    vnets: '[{"name":"new-c"}]', 'assessment-evidence': JSON.stringify(incoming)
+  } });
   for (const callback of [...fixture.timers.values()]) callback();
   const state = fixture.context.sessionState();
   assert.equal(state.merge, false);
@@ -159,6 +170,8 @@ it('T06 native scan completion replaces the prior merged/design session before r
   assert.equal(state.prebuilt, null);
   assert.deepEqual(fixture.render.rlCtx.vnets.map(vnet => vnet.name), ['new-c']);
   assert.equal(fixture.element('accountLabel').value, 'new-subscription');
+  assert.equal(fixture.element('layoutMode').value, 'subscription');
+  assert.deepEqual(fixture.context._assessmentStore.all().map(capture=>capture.id),[incoming.id]);
 });
 
 it('T07 Clear cancels pending design application without restoring its baseline', () => {
@@ -207,6 +220,7 @@ it('forced recovery save replaces prior programmatic inputs and removes absent c
   const inputs = [{ id: 'in_vnets', value: '[{"name":"loaded-b"}]' }, { id: 'in_nsgs', value: '' }];
   const store = new Map([['azureMapper_session', '{"in_vnets":"[{\\"name\\":\\"typed-a\\"}]","in_nsgs":"[{}]","_ts":1}']]);
   const context = { document: { querySelectorAll: () => inputs, getElementById: id => inputs.find(el => el.id === id) || { value: '' } },
+    _assessmentStore: createEvidenceStore(()=>{}, assert.fail), _loadedContexts: [], _multiViewMode:false,
     sessionStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) }, _rptState: {}, console, Date };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('function _restoreSession()')), context);
@@ -222,7 +236,7 @@ it('history viewing suspends merged accounts, Return restores them, and Restore 
   const element = id => { if (!elements.has(id)) elements.set(id, { id, value: '', style: {}, classList: { remove() {} } }); return elements.get(id); };
   const input = element('in_vnets'); input.value = '[{"name":"current-a"},{"name":"current-b"}]';
   const accounts = [{ accountId: 'a' }, { accountId: 'b' }];
-  const context = { SNAP_KEY: 'snapshots', MAX_SNAPSHOTS: 5, document: { getElementById: element, querySelectorAll: selector => selector === '.ji' ? [input] : [] },
+  const context = { _assessmentStore:createEvidenceStore(()=>{}, assert.fail), _assessmentInvestigation:{reset() {}}, SNAP_KEY: 'snapshots', MAX_SNAPSHOTS: 5, document: { getElementById: element, querySelectorAll: selector => selector === '.ji' ? [input] : [] },
     _annotations: {}, _multiViewMode: true, _loadedContexts: accounts, _mergedCtx: {}, _singleCtxBackup: { name: 'original-single' }, _prebuiltCtx: {},
     structuredClone, Date, JSON, renderMap(done) { if (done) done(); }, _renderAccountPanel() {}, _autoSaveSession(force) { context.recoverySaved = force; },
     _ensureNotesLoaded() {}, _saveAnnotations() {}, _renderNotesPanel() {},

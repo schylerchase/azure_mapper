@@ -38,23 +38,31 @@ function _autoSaveSession(force){if(_autoSaveDisabled||(typeof _viewingHistory!=
   if(force){_sessionDirty=true;document.querySelectorAll('.ji').forEach(el=>_dirtyInputs.add(el.id))}
   if(!_sessionDirty)return;_sessionDirty=false;try{
   let data={};
-  const raw=sessionStorage.getItem(_SAVE_KEY);if(raw){try{data=JSON.parse(raw)}catch(e){data={}}}
+  const raw=force?null:sessionStorage.getItem(_SAVE_KEY);if(raw){try{data=JSON.parse(raw)}catch(e){data={}}}
   _dirtyInputs.forEach(id=>{const el=document.getElementById(id);if(!el)return;if(!el.value.trim()||el.value.length>100000){delete data[id];return}data[id]=el.value});
-  _dirtyInputs.clear();
+  _dirtyInputs.clear();data._assessmentEvidence=_assessmentStore.all();
+  data._accounts=_loadedContexts.length>1?_portableAccounts():[];data._merged=_multiViewMode;
   data._accountLabel=(document.getElementById('accountLabel')||{}).value||'';data._layout=(document.getElementById('layoutMode')||{}).value||'grid';
   if(_rptState.logo)data._rptLogo=_rptState.logo;data._ts=Date.now();
   sessionStorage.setItem(_SAVE_KEY,JSON.stringify(data))}catch(e){if(e.name==='QuotaExceededError'){_autoSaveDisabled=true;console.warn('[auto-save] disabled: session too large for storage')}else{console.warn('[auto-save] failed:',e)}}}
 function _restoreSession(){try{const raw=sessionStorage.getItem(_SAVE_KEY);if(!raw)return false;const data=JSON.parse(raw);if(!data._ts)return false;
   if(Date.now()-data._ts>7*24*60*60*1000){sessionStorage.removeItem(_SAVE_KEY);return false}
-  let hasData=false;Object.entries(data).forEach(([k,v])=>{if(k.startsWith('_'))return;const el=document.getElementById(k);if(el){el.value=v;el.className='ji valid';hasData=true}});
+  if(Array.isArray(data._accounts) && data._accounts.length){
+    const textareas=Object.fromEntries(Object.entries(data).filter(([k])=>k.startsWith('in_')));
+    _loadProjectData({_format:'azuremap',_version:'2.0',layout:data._layout,accountLabel:data._accountLabel,
+      textareas,accounts:data._accounts,multiViewMode:data._merged,assessmentEvidence:data._assessmentEvidence});
+    return true;
+  }
+  _assessmentStore.restore({assessmentEvidence:data._assessmentEvidence,textareas:data});_assessmentInvestigation.reset();
+  let hasData=_assessmentStore.all().length>0;Object.entries(data).forEach(([k,v])=>{if(k.startsWith('_'))return;const el=document.getElementById(k);if(el){el.value=v;el.className='ji valid';hasData=true}});
   if(data._accountLabel){const al=document.getElementById('accountLabel');if(al)al.value=data._accountLabel}
   if(data._layout){const lm=document.getElementById('layoutMode');if(lm)lm.value=data._layout}
   if(data._rptLogo){_rptState.logo=data._rptLogo}
   return hasData}catch(e){console.warn('[session-restore] failed:',e);return false}}
 if(_isElectron){_autoSaveDisabled=true}
-setInterval(()=>{if(sessionCurrentData())_autoSaveSession()},_SAVE_INTERVAL);
+setInterval(()=>{if(sessionCurrentData()||_assessmentStore.all().length)_autoSaveSession()},_SAVE_INTERVAL);
 (function(){try{const raw=sessionStorage.getItem(_SAVE_KEY);if(!raw)return;const data=JSON.parse(raw);if(!data._ts||Date.now()-data._ts>7*24*60*60*1000)return;
-  let count=Object.keys(data).filter(k=>!k.startsWith('_')).length;if(count===0)return;
+  let count=Object.keys(data).filter(k=>!k.startsWith('_')).length+(data._assessmentEvidence?.length||0);if(count===0)return;
   const banner=document.createElement('div');banner.id='restoreBanner';
   banner.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:200;background:var(--bg-tertiary);border:1px solid var(--accent-cyan);border-radius:8px;padding:12px 20px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 20px rgba(0,0,0,.5)';
   const age=Math.round((Date.now()-data._ts)/60000);const ageStr=age<60?age+'m ago':Math.round(age/60)+'h ago';
@@ -262,6 +270,9 @@ async function sessionDownloadExportScript(name,mimeType){
   try{
     let text=null;
     if(typeof DesktopAzureAdapter!=='undefined'&&DesktopAzureAdapter.isAvailable()&&DesktopAzureAdapter.readExportScript)text=await DesktopAzureAdapter.readExportScript(name);
+    if(typeof text!=='string' && document.baseURI?.startsWith('file:')){
+      text=AppModules.offlineExportScripts[name];
+    }
     if(typeof text!=='string'){
       const response=await fetch("./"+name);
       if(!response.ok)throw new Error("Could not load export script ("+response.status+")");
@@ -282,7 +293,12 @@ document.getElementById('fileInput').addEventListener('change',async function(){
   let matched=0,skipped=[];
   for(const f of files){
     let text;
-    try{text=await f.text();JSON.parse(text)}catch(e){skipped.push(f.name+' (invalid JSON)');continue}
+    try{
+      if(f.size>50*1024*1024)throw Error('File exceeds 50 MB');
+      text=(await f.text()).trimStart();
+      if(_assessmentStore.ingest(f.name,text)){matched++;_openAssessment();continue;}
+      JSON.parse(text)
+    }catch(e){skipped.push(f.name+' (invalid JSON)');continue}
     const inputId=matchFile(f.name, text);
     if(!inputId){skipped.push(f.name);continue}
     const el=document.getElementById(inputId);
@@ -301,6 +317,8 @@ document.getElementById('fileInput').addEventListener('change',async function(){
   if(matched>0){_iamData=null;_parseCache={};renderMap(()=>_autoSaveSession(true))}
 });
 function clearLoadedSession(){
+  sessionStorage.removeItem(_SAVE_KEY);_dirtyInputs.clear();_sessionDirty=false;
+  _assessmentStore.clear();_assessmentErrors.clear();_assessmentInvestigation.reset();setAssessmentVisible(false);
   if(typeof _discardHistoryView==='function')_discardHistoryView();
   if(_designMode||_designBaseline||_designDebounce)exitDesignMode({restore:false,render:false});
   document.querySelectorAll('.ji').forEach(el=>{el.value='';el.className='ji'});
@@ -378,10 +396,17 @@ var _lcActions={
 Object.keys(_lcActions).forEach(function(id){var el=document.getElementById(id);if(el)el.addEventListener('click',_lcActions[id])});
 document.getElementById('loadDemo').addEventListener('click',async()=>{
   try{
+  if(!document.getElementById('assessmentView').hidden){
+    _loadProjectData(AzureAssessment.createAssessmentDemo());
+    return;
+  }
   // OPTIMIZED: Lazy-load demo module then generate demo data
   await sessionEnsureDemoData();
   if(typeof _discardHistoryView==='function')_discardHistoryView();
   if(typeof demo==='undefined'||!demo)demo=generateDemo();
+  const assessmentEvidence=AzureAssessment.topologyDemoEvidence(demo._azure);
+  _assessmentErrors.clear();_assessmentInvestigation.reset();
+  _assessmentStore.restore({assessmentEvidence});
   // Split demo data into 2 accounts for multi-account view
   // ext() helper: extract arrays from wrapper objects (checks 'value' + named keys)
   const _dext=(obj,...keys)=>{if(!obj)return[];for(const k of ['value',...keys]){if(obj[k])return Array.isArray(obj[k])?obj[k]:[obj[k]]}return Array.isArray(obj)?obj:[]};
@@ -480,7 +505,7 @@ document.getElementById('loadDemo').addEventListener('click',async()=>{
   enterMultiView();
   // MEMORY: Release demo data: now stored in _loadedContexts textareas
   demo=null;
-  }catch(e){console.error('Demo load error:',e)}
+  }catch(e){console.error('Demo load error:',e);sessionNotify('Could not load demo: '+e.message,'error')}
 });
 
 // store layout data globally for export

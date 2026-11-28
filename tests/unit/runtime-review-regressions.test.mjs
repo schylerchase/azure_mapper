@@ -170,7 +170,7 @@ test('F17 flat native storage flags survive compatibility normalization', () => 
 
 test('F24 equal-length input edits produce new snapshots but identical input does not', () => {
   const input = { id: 'in_vnets', value: '{"location":"eastus2"}' };
-  const r = runtime(['timeline-notes-view'], { document: { getElementById: () => ({ value: '', style: {}, addEventListener() {}, classList: { add() {}, remove() {} } }), querySelectorAll: () => [input] } });
+  const r = runtime(['timeline-notes-view'], { _assessmentStore:{all:()=>[]}, document: { getElementById: () => ({ value: '', style: {}, addEventListener() {}, classList: { add() {}, remove() {} } }), querySelectorAll: () => [input] } });
   r.run('_saveSnapshots=()=>{}; _renderTimeline=()=>{}');
   const first = r.context.takeSnapshot('first');
   input.value = '{"location":"westus2"}';

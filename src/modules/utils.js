@@ -165,12 +165,12 @@ export function gcv(t) {
     nat:     'var(--nat-color)',
     vpn:     'var(--vpn-color)',
     vgw:     'var(--vgw-color)',
-    appgw:   'var(--appgw-color)',
+    appgw:   'var(--alb-color)',
     pe:      'var(--pe-color)',
     vpce:    'var(--vpce-color)',
-    vwan:    'var(--vwan-color)',
+    vwan:    'var(--vhub-color)',
     tgw:     'var(--tgw-color)',
-    peer:    'var(--peer-color)'
+    peer:    'var(--pcx-color)'
   }[key] || 'var(--text-muted)';
 }
 
